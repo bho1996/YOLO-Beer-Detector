@@ -392,7 +392,7 @@
   "candidates": 248
  },
  "2026-11-14": {
-  "image": "2026-11-14.jpg",
+  "image": null,
   "source_file": "WA_1794612720.jpg",
   "utente": "+49 *** 7643",
   "time": "00:32",
@@ -510,5 +510,13 @@
   "time": "18:00",
   "beers": 1,
   "candidates": 396
+ },
+ "2026-11-29": {
+  "image": "2026-11-29.jpg",
+  "source_file": "WA_1795952656.jpg",
+  "utente": "+49 *** 3835",
+  "time": "12:44",
+  "beers": 1,
+  "candidates": 245
  }
 }
