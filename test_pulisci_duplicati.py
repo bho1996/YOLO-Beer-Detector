@@ -1,5 +1,6 @@
 import math
 import sqlite3
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -123,6 +124,48 @@ class TestPulisciDuplicati(unittest.TestCase):
         self.assertEqual({m.removed.nome_file for m in matches2}, {p1.name})
         self.assertEqual(matches1[0].kept.nome_file, p2.name)
         self.assertEqual(matches1[0].reason, "near_phash")
+
+
+    def _make_fake_mp4(self, path: Path, duration_ms: int, payload_size: int):
+        # Minimal MP4 with valid mvhd v0 atom (timescale=1000) + variable payload size
+        mvhd = b"\x00\x00\x00\x20mvhd" + b"\x00" * 12 + struct.pack(">II", 1000, duration_ms) + b"\x00" * 8
+        path.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 12 + mvhd + b"X" * payload_size)
+
+    def test_duplicate_videos_removed_without_changing_total(self):
+        v1 = self.photos / "WA_1700030000.mp4"
+        v2 = self.photos / "WA_1700030005.mp4"  # HD variant (different size, same duration, 5s apart) -> removed
+        v3 = self.photos / "WA_1700030010.mp4"  # Different video (different duration, 10s apart) -> kept
+        v4 = self.photos / "WA_1700039999.mp4"  # Exact MD5 repost hours later -> removed
+        self._make_fake_mp4(v1, duration_ms=9767, payload_size=500)
+        self._make_fake_mp4(v2, duration_ms=9767, payload_size=1200)
+        self._make_fake_mp4(v3, duration_ms=15200, payload_size=800)
+        v4.write_bytes(v1.read_bytes())
+
+        self.insert("30/11/26, 10:00", "+1 *** 1005", v1.name, 5, "video")
+        self.insert("30/11/26, 10:00", "+1 *** 1005", v2.name, 5, "video")
+        self.insert("30/11/26, 10:00", "+1 *** 1005", v3.name, 5, "video")
+        self.insert("30/11/26, 12:46", "+1 *** 1005", v4.name, 5, "video")
+
+        conn = sqlite3.connect(str(self.db_path))
+        vrows = pd_mod.load_video_rows(conn, self.photos)
+        conn.close()
+        matches, _ = pd_mod.find_video_duplicates(vrows, window_seconds=60)
+        self.assertEqual({m.removed.nome_file for m in matches}, {v2.name, v4.name})
+
+        res = pd_mod.apply_removals(self.db_path, self.photos, matches)
+        self.assertEqual(res["db_rows_deleted"], 2)
+        self.assertEqual(res["files_deleted"], 2)
+        self.assertFalse(v2.exists())
+        self.assertFalse(v4.exists())
+        self.assertTrue(v1.exists())
+        self.assertTrue(v3.exists())
+
+        conn = sqlite3.connect(str(self.db_path))
+        total = conn.execute("SELECT valore FROM config WHERE chiave='OFFICIAL_TOTAL'").fetchone()[0]
+        user_pts = conn.execute("SELECT SUM(punti) FROM log_birre WHERE utente='+1 *** 1005'").fetchone()[0]
+        conn.close()
+        self.assertEqual(total, "67840")
+        self.assertEqual(user_pts, 10)  # 2 kept videos x 5 pts = 10 (-10 pts removed)
 
 
 if __name__ == "__main__":

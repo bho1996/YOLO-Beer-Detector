@@ -17,7 +17,7 @@ const DB_PATH = "/srv/mergerfs/PoolArchivio/YOLO-Beer-Detector/1m_beers.db";
 const AI_TIMEOUT_MS = 120000;
 const SALTO_MAX_SICUREZZA = 150;    // un SINGOLO messaggio non può alzare il totale di più di così
                                     // (salti più grandi solo con consenso di più messaggi, vedi sync)
-const SYNC_FINESTRA = 3000;         // il sync considera valori entro ±3000 dal totale del DB
+const SYNC_FINESTRA = 150;          // il sync considera valori entro ±150 dal totale del DB
 const SYNC_CONSENSO_MIN = 3;        // messaggi concordi necessari per correzioni > 100
 const SYNC_CONSENSO_TOLL = 30;      // "concordi" = entro 30 birre l'uno dall'altro
 const SYNC_INTERVALLO_MS = 15 * 60 * 1000;  // sync periodico ogni 15 min
@@ -142,6 +142,46 @@ async function caricaPhash() {
     for (const r of righe) {
         const m = /^WA_(\d+)/.exec(String(r.nome_file || ''));
         phashMap.set(r.hash, { file: r.nome_file, ts: m ? Number(m[1]) : 0 });
+    }
+}
+
+// Deduplicazione video: WhatsApp spesso invia anteprima + HD dello stesso video a pochi secondi
+// con dimensione/MD5 diversi ma durata MP4 (atom mvhd) identica al millisecondo.
+const videoDurate = new Map();               // nome_file -> { ts, durMs }
+const VIDEO_DUR_TOLLERANZA_MS = 150;
+
+function durataMp4Ms(buf) {
+    const idx = buf.indexOf(Buffer.from('mvhd'));
+    if (idx === -1 || idx + 24 > buf.length) return null;
+    const ver = buf[idx + 4];
+    if (ver === 0 && idx + 24 <= buf.length) {
+        const ts = buf.readUInt32BE(idx + 16);
+        const dur = buf.readUInt32BE(idx + 20);
+        return ts > 0 ? Math.round((dur * 1000) / ts) : null;
+    }
+    if (ver === 1 && idx + 36 <= buf.length) {
+        const ts = buf.readUInt32BE(idx + 24);
+        const dur = Number(buf.readBigUInt64BE(idx + 28));
+        return ts > 0 ? Math.round((dur * 1000) / ts) : null;
+    }
+    return null;
+}
+
+function eVideoSimile(durMs, secondi) {
+    if (durMs === null) return false;
+    for (const info of videoDurate.values()) {
+        if (secondi >= info.ts &&
+            (secondi - info.ts) < 60 &&
+            Math.abs(durMs - info.durMs) <= VIDEO_DUR_TOLLERANZA_MS) return true;
+    }
+    return false;
+}
+
+async function caricaVideoDurate() {
+    const righe = await db.all('SELECT nome_file, dur_ms FROM media_video_dur');
+    for (const r of righe) {
+        const m = /^WA_(\d+)/.exec(String(r.nome_file || ''));
+        videoDurate.set(r.nome_file, { ts: m ? Number(m[1]) : 0, durMs: Number(r.dur_ms) });
     }
 }
 
@@ -399,12 +439,21 @@ async function syncPeriodicoConChat() {
         if (plausibili.length === 0) return;
         plausibili.sort((a, b) => b - a);
 
-        // Consenso: per ogni valore conta quanti messaggi stanno nei 30 sotto di lui.
-        // Si sceglie il valore PIÙ ALTO sostenuto da almeno SYNC_CONSENSO_MIN messaggi
-        // (il gruppo conta in avanti, quindi i messaggi più recenti hanno i numeri più alti).
+        // Consenso per maggioranza: sceglie il cluster con PIÙ messaggi concordi
+        // (a parità di supporto vince il valore più alto). Evita che un refuso ripetuto
+        // da 3 persone batta la maggioranza reale della chat.
         const supporto = v => plausibili.filter(x => x <= v && v - x <= SYNC_CONSENSO_TOLL).length;
-        let massimo = plausibili.find(v => supporto(v) >= SYNC_CONSENSO_MIN) ?? null;
-        let consensoForte = massimo !== null;
+        let migliore = null;
+        let migliorSupporto = 0;
+        for (const v of plausibili) {
+            const sup = supporto(v);
+            if (sup > migliorSupporto) {
+                migliore = v;
+                migliorSupporto = sup;
+            }
+        }
+        let massimo = migliorSupporto >= SYNC_CONSENSO_MIN ? migliore : null;
+        let consensoForte = massimo !== null && migliorSupporto > plausibili.length / 2;
 
         if (massimo === null) {
             // Fallback (regola storica): massimo + secondo valore entro 10
@@ -495,8 +544,13 @@ async function initDatabase() {
         hash TEXT PRIMARY KEY,
         nome_file TEXT NOT NULL
     )`);
+    await db.run(`CREATE TABLE IF NOT EXISTS media_video_dur (
+        nome_file TEXT PRIMARY KEY,
+        dur_ms INTEGER NOT NULL
+    )`);
     await caricaHashPerceptuali();
     await caricaPhash();
+    await caricaVideoDurate();
     console.log('📦 Database SQLite pronto (WAL mode)');
 }
 
@@ -889,27 +943,44 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                     console.log(`♻️ Identica a ${identica}: ${nome_file} NON salvata.`);
                     return;
                 }
-                fs.writeFileSync(percorso_file, media.data, 'base64');
+                for (let seq = 1; fs.existsSync(percorso_file); seq++) {
+                    nome_file = `WA_${msg.timestamp}_${seq}.${estensione}`;
+                    percorso_file = `${CARTELLA_MEDIA}/${nome_file}`;
+                }
+                fs.writeFileSync(percorso_file, buffer);
                 console.log(`📎 Salvato: ${nome_file}`);
 
-                let hashP = null;
-                let hashQ = null;
-                try { hashP = await dHash(percorso_file); } catch (e) { /* video o file non decodificabile */ }
-                try { hashQ = await pHash(percorso_file); } catch (e) { /* fallback a dHash */ }
-                const simile = (hashP !== null && eSimile(hashP, msg.timestamp)) ||
-                               (hashQ !== null && eSimilePhash(hashQ, msg.timestamp));
-                if (simile) {
-                    fs.unlinkSync(percorso_file);
-                    console.log(`♻️ Simile a una foto dell'ultimo minuto: ${nome_file} NON salvata.`);
-                    return;
-                }
-                if (hashP !== null) {
-                    perceptualHashes.set(hashP, { file: nome_file, ts: msg.timestamp });
-                    await db.run('INSERT OR REPLACE INTO media_hash(hash, nome_file) VALUES(?, ?)', [hashP, nome_file]);
-                }
-                if (hashQ !== null) {
-                    phashMap.set(hashQ, { file: nome_file, ts: msg.timestamp });
-                    await db.run('INSERT OR REPLACE INTO media_phash(hash, nome_file) VALUES(?, ?)', [hashQ, nome_file]);
+                if (tipo_file === "video") {
+                    const durMs = durataMp4Ms(buffer);
+                    if (durMs !== null && eVideoSimile(durMs, msg.timestamp)) {
+                        fs.unlinkSync(percorso_file);
+                        console.log(`♻️ Video simile a uno dell'ultimo minuto (${durMs}ms): ${nome_file} NON salvato.`);
+                        return;
+                    }
+                    if (durMs !== null) {
+                        videoDurate.set(nome_file, { ts: msg.timestamp, durMs });
+                        await db.run('INSERT OR REPLACE INTO media_video_dur(nome_file, dur_ms) VALUES(?, ?)', [nome_file, durMs]);
+                    }
+                } else {
+                    let hashP = null;
+                    let hashQ = null;
+                    try { hashP = await dHash(percorso_file); } catch (e) { /* file non decodificabile */ }
+                    try { hashQ = await pHash(percorso_file); } catch (e) { /* fallback a dHash */ }
+                    const simile = (hashP !== null && eSimile(hashP, msg.timestamp)) ||
+                                   (hashQ !== null && eSimilePhash(hashQ, msg.timestamp));
+                    if (simile) {
+                        fs.unlinkSync(percorso_file);
+                        console.log(`♻️ Simile a una foto dell'ultimo minuto: ${nome_file} NON salvata.`);
+                        return;
+                    }
+                    if (hashP !== null) {
+                        perceptualHashes.set(hashP, { file: nome_file, ts: msg.timestamp });
+                        await db.run('INSERT OR REPLACE INTO media_hash(hash, nome_file) VALUES(?, ?)', [hashP, nome_file]);
+                    }
+                    if (hashQ !== null) {
+                        phashMap.set(hashQ, { file: nome_file, ts: msg.timestamp });
+                        await db.run('INSERT OR REPLACE INTO media_phash(hash, nome_file) VALUES(?, ?)', [hashQ, nome_file]);
+                    }
                 }
                 registraMedia(nome_file);
 

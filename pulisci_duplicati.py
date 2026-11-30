@@ -36,6 +36,7 @@ import json
 import os
 import re
 import sqlite3
+import struct
 import sys
 import time
 from pathlib import Path
@@ -142,6 +143,25 @@ def hamming_distance(a: int, b: int) -> int:
     return (a ^ b).bit_count()
 
 
+def compute_mp4_duration_ms(path: Path) -> int | None:
+    """Legge la durata in millisecondi dall'atom mvhd dell'MP4 (identico a bot.js)."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    idx = data.find(b"mvhd")
+    if idx == -1 or idx + 24 > len(data):
+        return None
+    ver = data[idx + 4]
+    if ver == 0 and idx + 24 <= len(data):
+        ts, dur = struct.unpack(">II", data[idx + 16 : idx + 24])
+        return round(dur * 1000 / ts) if ts else None
+    if ver == 1 and idx + 36 <= len(data):
+        ts, dur = struct.unpack(">IQ", data[idx + 24 : idx + 36])
+        return round(dur * 1000 / ts) if ts else None
+    return None
+
+
 class HashCache:
     """Cache locale (nome_file, size, mtime_ns) -> md5, phash."""
 
@@ -197,7 +217,7 @@ class HashCache:
             self.conn = None
 
 
-def load_photo_rows(conn: sqlite3.Connection, photos_dir: Path) -> list[PhotoRow]:
+def _load_media_rows(conn: sqlite3.Connection, photos_dir: Path, tipo_file: str) -> list[PhotoRow]:
     disk_index: dict[str, tuple[int, int]] = {}
     with os.scandir(photos_dir) as it:
         for entry in it:
@@ -208,7 +228,8 @@ def load_photo_rows(conn: sqlite3.Connection, photos_dir: Path) -> list[PhotoRow
                 continue
 
     cur = conn.execute(
-        "SELECT id, data_ora, utente, nome_file, punti FROM log_birre WHERE tipo_file = 'foto'"
+        "SELECT id, data_ora, utente, nome_file, punti FROM log_birre WHERE tipo_file = ?",
+        (tipo_file,),
     )
     rows: list[PhotoRow] = []
     for row_id, data_ora, utente, nome_file, punti in cur.fetchall():
@@ -230,6 +251,123 @@ def load_photo_rows(conn: sqlite3.Connection, photos_dir: Path) -> list[PhotoRow
         )
     rows.sort(key=lambda r: (r.ts if r.ts is not None else 10**18, 0 if r.punti > 0 else 1, r.row_id))
     return rows
+
+
+def load_photo_rows(conn: sqlite3.Connection, photos_dir: Path) -> list[PhotoRow]:
+    return _load_media_rows(conn, photos_dir, "foto")
+
+
+def load_video_rows(conn: sqlite3.Connection, photos_dir: Path) -> list[PhotoRow]:
+    return _load_media_rows(conn, photos_dir, "video")
+
+
+def find_video_duplicates(
+    rows: list[PhotoRow],
+    window_seconds: int = 60,
+    dur_tolerance_ms: int = 150,
+) -> tuple[list[DuplicateMatch], list[PhotoRow]]:
+    """Trova video duplicati: stesso nome, MD5 esatto, o durata MP4 identica entro window_seconds."""
+    size_counts = collections.Counter(r.size for r in rows if r.exists and r.size is not None)
+    md5_map: dict[str, str | None] = {}
+    for r in rows:
+        if r.exists and r.size is not None and size_counts[r.size] >= 2 and r.nome_file not in md5_map:
+            md5_map[r.nome_file] = compute_md5(r.path)
+
+    def choose_victim(earlier: PhotoRow, current: PhotoRow) -> tuple[PhotoRow, PhotoRow, bool]:
+        if earlier.punti <= 0 and current.punti > 0:
+            return earlier, current, True
+        return current, earlier, False
+
+    seen_filename: dict[str, PhotoRow] = {}
+    seen_md5: dict[tuple[int, str], PhotoRow] = {}
+    recent_durs: collections.deque[list] = collections.deque()
+    kept_by_id: dict[int, PhotoRow] = {}
+    matches: list[DuplicateMatch] = []
+
+    for row in rows:
+        if row.nome_file and row.nome_file in seen_filename:
+            earlier = seen_filename[row.nome_file]
+            victim, winner, swapped = choose_victim(earlier, row)
+            if swapped:
+                kept_by_id.pop(earlier.row_id, None)
+                kept_by_id[winner.row_id] = winner
+                seen_filename[row.nome_file] = winner
+            matches.append(
+                DuplicateMatch(
+                    removed=victim,
+                    kept=winner,
+                    reason="video_same_filename",
+                    dt_seconds=(row.ts - earlier.ts) if (row.ts is not None and earlier.ts is not None) else None,
+                )
+            )
+            continue
+
+        md5 = md5_map.get(row.nome_file)
+        if md5 is not None and row.size is not None:
+            key = (row.size, md5)
+            if key in seen_md5:
+                earlier = seen_md5[key]
+                victim, winner, swapped = choose_victim(earlier, row)
+                if swapped:
+                    kept_by_id.pop(earlier.row_id, None)
+                    kept_by_id[winner.row_id] = winner
+                    seen_md5[key] = winner
+                    if winner.nome_file:
+                        seen_filename[winner.nome_file] = winner
+                matches.append(
+                    DuplicateMatch(
+                        removed=victim,
+                        kept=winner,
+                        reason="video_exact_md5",
+                        distance=0,
+                        dt_seconds=(row.ts - earlier.ts) if (row.ts is not None and earlier.ts is not None) else None,
+                    )
+                )
+                continue
+
+        dur_ms = compute_mp4_duration_ms(row.path) if (row.exists and row.ts is not None) else None
+        if dur_ms is not None and row.ts is not None:
+            while recent_durs and (row.ts - recent_durs[0][0].ts) >= window_seconds:
+                recent_durs.popleft()
+            matched_slot = None
+            matched_dd = None
+            for slot in recent_durs:
+                earlier_row, earlier_dur = slot
+                if earlier_row.row_id not in kept_by_id:
+                    continue
+                dd = abs(dur_ms - earlier_dur)
+                if dd <= dur_tolerance_ms:
+                    matched_slot = slot
+                    matched_dd = dd
+                    break
+            if matched_slot is not None:
+                earlier = matched_slot[0]
+                victim, winner, swapped = choose_victim(earlier, row)
+                if swapped:
+                    kept_by_id.pop(earlier.row_id, None)
+                    kept_by_id[winner.row_id] = winner
+                    matched_slot[0] = winner
+                    matched_slot[1] = dur_ms
+                matches.append(
+                    DuplicateMatch(
+                        removed=victim,
+                        kept=winner,
+                        reason="video_near_dur",
+                        distance=matched_dd,
+                        dt_seconds=(row.ts - earlier.ts) if earlier.ts is not None else None,
+                    )
+                )
+                continue
+            recent_durs.append([row, dur_ms])
+
+        kept_by_id[row.row_id] = row
+        if row.nome_file:
+            seen_filename[row.nome_file] = row
+        if md5 is not None and row.size is not None:
+            seen_md5[(row.size, md5)] = row
+
+    kept = sorted(kept_by_id.values(), key=lambda r: r.row_id)
+    return matches, kept
 
 
 def find_duplicates(
@@ -487,7 +625,7 @@ def apply_removals(db_path: Path, photos_dir: Path, matches: list[DuplicateMatch
             if not conn.execute("SELECT 1 FROM log_birre WHERE nome_file = ? LIMIT 1", (fname,)).fetchone():
                 unreferenced_files.append(fname)
 
-        for table in ("media_hash", "media_phash", "foto_in_attesa"):
+        for table in ("media_hash", "media_phash", "media_video_dur", "foto_in_attesa"):
             if unreferenced_files and table_exists(conn, table):
                 conn.executemany(
                     f"DELETE FROM {table} WHERE nome_file = ?",
@@ -547,6 +685,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--photos", type=Path, default=DEFAULT_PHOTOS)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE, help="Cache SQLite (usa 'none' per disabilitare)")
+    parser.add_argument("--photos-only", action="store_true", help="Controlla solo le foto")
+    parser.add_argument("--videos-only", action="store_true", help="Controlla solo i video")
     parser.add_argument("--json-report", type=Path, default=None)
     parser.add_argument("--show", type=int, default=20)
     args = parser.parse_args(argv)
@@ -563,24 +703,34 @@ def main(argv: list[str] | None = None) -> int:
     conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     try:
         official_total = read_official_total(conn)
-        rows = load_photo_rows(conn, args.photos)
+        photo_rows = [] if args.videos_only else load_photo_rows(conn, args.photos)
+        video_rows = [] if args.photos_only else load_video_rows(conn, args.photos)
     finally:
         conn.close()
 
-    matches, _kept = find_duplicates(
-        rows,
-        window_seconds=args.window,
-        tolerance=args.tolerance,
-        workers=args.workers,
-        cache_path=cache_path,
-        verbose=True,
-    )
+    photo_matches: list[DuplicateMatch] = []
+    if photo_rows:
+        photo_matches, _ = find_duplicates(
+            photo_rows,
+            window_seconds=args.window,
+            tolerance=args.tolerance,
+            workers=args.workers,
+            cache_path=cache_path,
+            verbose=True,
+        )
+    video_matches: list[DuplicateMatch] = []
+    if video_rows:
+        video_matches, _ = find_video_duplicates(video_rows, window_seconds=args.window)
 
+    matches = photo_matches + video_matches
     by_reason = collections.Counter(m.reason for m in matches)
     points_removed = sum(m.removed.punti for m in matches)
     bytes_est = sum(m.removed.size or 0 for m in matches if m.removed.nome_file != m.kept.nome_file)
 
-    print(f"Foto in DB: {len(rows)} (presenti su disco: {sum(1 for r in rows if r.exists)})")
+    if photo_rows:
+        print(f"Foto in DB: {len(photo_rows)} (presenti su disco: {sum(1 for r in photo_rows if r.exists)})")
+    if video_rows:
+        print(f"Video in DB: {len(video_rows)} (presenti su disco: {sum(1 for r in video_rows if r.exists)})")
     print(f"Parametri: finestra={args.window}s, tolleranza pHash={args.tolerance}")
     print(f"Duplicati trovati: {len(matches)}")
     for reason, cnt in sorted(by_reason.items()):
