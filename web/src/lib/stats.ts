@@ -77,13 +77,34 @@ export function streaks(rows: Row[], refDay: number) {
 }
 
 export interface Milestone { value: number; u: number; t: number }
-export function milestones(rows: Row[], ghost: number, step: number, overrides: Record<number, number> = {}): Milestone[] {
-  const out: Milestone[] = []
+export function milestones(
+  rows: Row[],
+  ghost: number,
+  step: number,
+  overrides: Record<number, number> = {},
+  window = 35,
+): Milestone[] {
+  if (!rows.length) return []
+  const videos: { cum: number; u: number; t: number }[] = []
+  const crossings = new Map<number, number>()
   let running = ghost
   let next = (Math.floor(ghost / step) + 1) * step
   for (const r of rows) {
     running += r.beers
-    while (running >= next) { out.push({ value: next, u: overrides[next] ?? r.u, t: r.t }); next += step }
+    if (r.video) videos.push({ cum: running, u: r.u, t: r.t })
+    while (running >= next) {
+      crossings.set(next, r.t)
+      next += step
+    }
+  }
+  const out: Milestone[] = []
+  for (let m = (Math.floor(ghost / step) + 1) * step; m <= running; m += step) {
+    const hit = videos.find(v => Math.abs(v.cum - m) <= window)
+    if (overrides[m] != null) {
+      out.push({ value: m, u: overrides[m], t: hit ? hit.t : (crossings.get(m) ?? 0) })
+    } else if (hit) {
+      out.push({ value: m, u: hit.u, t: hit.t })
+    }
   }
   return out.reverse()
 }

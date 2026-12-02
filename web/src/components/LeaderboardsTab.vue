@@ -127,6 +127,7 @@ const deathCols: Col[] = [
     <div class="card"><h3>🍻 Biggest single-day sessions</h3>
       <DataTable :cols="bingeCols" :rows="withName(binges(v.rows))" clickable @select="r => emit('player', r.u)" /></div>
     <div class="card"><h3>🎯 Milestone snipers (every {{ CONFIG.milestoneStep }})</h3>
+      <p class="small muted">First down video posted within ±35 beers of each {{ CONFIG.milestoneStep.toLocaleString('en-US') }}-beer milestone.</p>
       <DataTable :cols="msCols" :rows="withName(ms)" clickable :pageSize="10" @select="r => emit('player', r.u)" /></div>
     <div class="card"><h3>👑 Sniper Kings</h3>
       <DataTable :cols="kingCols" :rows="sniperKings" clickable :pageSize="10" @select="r => emit('player', r.u)" /></div>

@@ -106,7 +106,7 @@ def build(target=None):
     top_users = set(list(at_end)[:50])
     overtakes = sorted(find_overtakes(history, weekly, top_users), key=lambda e: e["at"])
     ghost = max(0, official - int(df["beers"].sum()))
-    ms = S.milestones(df[df["data_ora_dt"] < end], ghost, 500, overrides)
+    ms = S.milestones(df[df["data_ora_dt"] < end], ghost, 1000, overrides)
     milestones = []
     for r in ms.itertuples():
         when = pd.to_datetime(getattr(r, "Date"), format="%d %b %Y, %H:%M", errors="coerce")

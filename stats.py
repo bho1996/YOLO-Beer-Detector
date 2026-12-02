@@ -147,20 +147,30 @@ def death_row(df, members, snapshot, ref_day, months=3):
     return candidates[cols], gone[['Drinker', 'Last upload', 'Uploads']], known
 
 
-def milestones(df, ghost, step=500, overrides=None):
+def milestones(df, ghost, step=1000, overrides=None, window=35):
     d = df.dropna(subset=['data_ora_dt']).sort_values('data_ora_dt')
     if d.empty:
         return pd.DataFrame()
     running = ghost + d['beers'].cumsum()
+    is_video = d['tipo_file'] == 'video'
+    vid_pos = [i for i, v in enumerate(is_video.to_numpy()) if v]
+    vid_cums = [int(running.iloc[i]) for i in vid_pos]
     out, m = [], (int(ghost) // step + 1) * step
-    top = running.max()
+    top = int(running.max())
     while m <= top:
-        pos = (running >= m).to_numpy().argmax()
-        row = d.iloc[pos]
-        sniper = str(overrides.get(str(m), row['utente'])) if overrides else row['utente']
-        out.append({'Milestone': f"{m:,} Beers", 'Sniper': sniper,
-                    'Date': row['data_ora_dt'].strftime('%d %b %Y, %H:%M'),
-                    'Total Reached': int(running.iloc[pos])})
+        hit_idx = next((vid_pos[k] for k, c in enumerate(vid_cums) if abs(c - m) <= window), None)
+        override_user = str(overrides[str(m)]) if (overrides and str(m) in overrides) else None
+        if override_user is not None:
+            pos = hit_idx if hit_idx is not None else int((running >= m).to_numpy().argmax())
+            row = d.iloc[pos]
+            out.append({'Milestone': f"{m:,} Beers", 'Sniper': override_user,
+                        'Date': row['data_ora_dt'].strftime('%d %b %Y, %H:%M'),
+                        'Total Reached': int(running.iloc[pos])})
+        elif hit_idx is not None:
+            row = d.iloc[hit_idx]
+            out.append({'Milestone': f"{m:,} Beers", 'Sniper': row['utente'],
+                        'Date': row['data_ora_dt'].strftime('%d %b %Y, %H:%M'),
+                        'Total Reached': int(running.iloc[hit_idx])})
         m += step
     return pd.DataFrame(out[::-1])
 
