@@ -4,7 +4,7 @@ const env = import.meta.env
 
 export const CONFIG = {
   goal: 1_000_000,
-  milestoneStep: 500,
+  milestoneStep: 1000,
   groupStart: '2025-06-11',
   pintPriceEur: Number(env.VITE_PINT_PRICE_EUR || 5.5),
   refreshSeconds: 60,
