@@ -6,7 +6,7 @@ import { fmt, fmtDay } from '../lib/time'
 import BeerGlass from './BeerGlass.vue'
 import DonateButtons from './DonateButtons.vue'
 
-const props = defineProps<{ v: View }>()
+const props = defineProps<{ v: View; christmas?: boolean }>()
 
 const pct = computed(() => props.v.total / CONFIG.goal)
 const last30 = computed(() => {
@@ -24,8 +24,9 @@ const eta = computed(() => {
 <template>
   <section class="hero">
     <div>
-      <h1>🍻 The 1 Million Beers Project</h1>
-      <p class="sub">One million pints. One legendary group. Every beer counts.</p>
+      <div v-if="christmas" class="xmas-ribbon">🎅 Merry Beer-mas · Holiday Edition</div>
+      <h1>{{ christmas ? '🎄 The 1 Million Beers Project' : '🍻 The 1 Million Beers Project' }}</h1>
+      <p class="sub">{{ christmas ? 'One million pints, jingle bells & cold foams. Every festive beer counts!' : 'One million pints. One legendary group. Every beer counts.' }}</p>
       <div class="counter-label">{{ v.isLive ? 'Beers so far' : 'Beers at ' + fmtDay(v.refDay) }}</div>
       <div class="counter">{{ fmt(v.total) }}</div>
       <div class="counter-sub">
@@ -41,6 +42,6 @@ const eta = computed(() => {
         <div style="min-width:240px"><DonateButtons source="hero" label="🍻 Keep the tracker alive — buy the dev a pint" /></div>
       </div>
     </div>
-    <BeerGlass :pct="pct" />
+    <BeerGlass :pct="pct" :christmas="christmas" />
   </section>
 </template>

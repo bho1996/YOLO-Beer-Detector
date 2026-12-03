@@ -3,6 +3,9 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDataset } from './lib/data'
 import { buildView } from './lib/view'
 import { romeNow, dayOf, fmtDay, isoDay, dayFromIso, MIN_PER_DAY } from './lib/time'
+import { useChristmasTheme } from './lib/theme'
+import { useJingleBells } from './lib/jingleBells'
+import ChristmasDecor from './components/ChristmasDecor.vue'
 import HeroSection from './components/HeroSection.vue'
 import MissionControl from './components/MissionControl.vue'
 import PotdCard from './components/PotdCard.vue'
@@ -19,6 +22,8 @@ const { data, error, lastCheck } = useDataset()
 
 // "adesso" (ora di Roma) che avanza da solo
 const now = ref(romeNow())
+const { isChristmas, showToggle, urlTheme, toggleChristmas } = useChristmasTheme(now)
+const { muted: musicMuted, playing: musicPlaying, needsGesture: musicNeedsGesture, toggleMute } = useJingleBells(isChristmas)
 let timer: number | undefined
 const tabsNav = ref<HTMLElement | null>(null)
 async function focusActiveTab() {
@@ -51,6 +56,7 @@ watch([tab, playerName, pinnedDay], () => {
   if (tab.value !== 'leaderboards') p.set('tab', tab.value)
   if (playerName.value && tab.value === 'player') p.set('player', playerName.value)
   if (pinnedDay.value != null) p.set('date', isoDay(pinnedDay.value))
+  if (urlTheme) p.set('theme', urlTheme)
   const qs = p.toString()
   history.replaceState(null, '', qs ? `?${qs}` : location.pathname)
 })
@@ -98,12 +104,30 @@ const updatedAgo = computed(() => {
   </div>
 
   <template v-else>
+    <ChristmasDecor v-if="isChristmas" />
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand">🍻 1M Beers</div>
+        <div class="brand">{{ isChristmas ? '🎄 1M Beers' : '🍻 1M Beers' }}</div>
         <span class="pill" :title="'Database updated ' + updatedAgo">
           <span class="dot" :class="{ off: !isLive }" />{{ isLive ? 'LIVE · updated ' + updatedAgo : 'TIME MACHINE' }}
         </span>
+        <button
+          v-if="showToggle"
+          class="xmas-toggle"
+          :title="isChristmas ? 'Disable Christmas theme' : 'Enable Christmas theme'"
+          @click="toggleChristmas"
+        >
+          {{ isChristmas ? '🎄 Xmas ON' : '❄️ Xmas OFF' }}
+        </button>
+        <button
+          v-if="isChristmas"
+          class="xmas-toggle"
+          :class="{ 'muted-btn': musicMuted }"
+          :title="musicMuted ? 'Unmute Jingle Bells' : 'Mute Jingle Bells'"
+          @click="toggleMute"
+        >
+          {{ musicMuted ? '🔇 Muto' : musicPlaying ? '🔔 Jingle Bells' : musicNeedsGesture ? '🔔 Play Jingle Bells' : '🔔 Jingle Bells' }}
+        </button>
         <div class="spacer" />
         <div class="timemachine">
           <span class="tm-label">⏳ {{ isLive ? 'Now' : fmtDay(sliderDay) }}</span>
@@ -118,7 +142,7 @@ const updatedAgo = computed(() => {
         ⏳ Time machine: you're looking at the group as it was at the end of {{ fmtDay(sliderDay) }}.
       </div>
 
-      <HeroSection :v="view" />
+      <HeroSection :v="view" :christmas="isChristmas" />
       <MissionControl :v="view" />
 
       <section class="section grid g2">
