@@ -9,9 +9,11 @@
 .topbar-inner { max-width: 1240px; margin: 0 auto; padding: 10px 18px; display: flex; gap: 16px; align-items: center; }
 .brand { font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
 .spacer { flex: 1; }
-.timemachine { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 440px; }
+.timemachine { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 460px; }
 .timemachine input[type=range] { flex: 1; accent-color: var(--amber); min-width: 80px; }
-.tm-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.tm-label { font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 108px; text-align: right; flex-shrink: 0; }
+.tm-back { white-space: nowrap; flex-shrink: 0; transition: opacity .15s ease; }
+.tm-back.is-hidden { visibility: hidden; opacity: 0; pointer-events: none; }
 
 /* hero */
 .hero { padding: 38px 0 10px; display: grid; grid-template-columns: 1.5fr 1fr; gap: 28px; align-items: center; }
@@ -48,7 +50,7 @@
   .topbar-inner { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
   .brand { font-size: 15px; }
   .timemachine { flex-basis: 100%; }
-  .tm-label { font-size: 12px; }
+  .tm-label { font-size: 12px; min-width: 96px; }
   .hero { padding: 22px 0 4px; }
   .hero h1 { font-size: 30px; }
   .counter { font-size: clamp(46px, 15vw, 78px); }

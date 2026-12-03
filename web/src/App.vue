@@ -132,7 +132,14 @@ const updatedAgo = computed(() => {
         <div class="timemachine">
           <span class="tm-label">⏳ {{ isLive ? 'Now' : fmtDay(sliderDay) }}</span>
           <input v-model.number="sliderDay" type="range" :min="firstDay" :max="today" step="1" aria-label="Time machine" />
-          <button v-if="!isLive" class="btn sm" @click="pinnedDay = null">Back to live</button>
+          <button
+            class="btn sm tm-back"
+            :class="{ 'is-hidden': isLive }"
+            :disabled="isLive"
+            :tabindex="isLive ? -1 : 0"
+            :aria-hidden="isLive"
+            @click="pinnedDay = null"
+          >Back to live</button>
         </div>
       </div>
     </header>
