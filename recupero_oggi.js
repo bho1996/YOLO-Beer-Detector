@@ -512,6 +512,7 @@ const client = new Client({
     authStrategy: new LocalAuth(),
     puppeteer: {
         headless: true,
+        protocolTimeout: 180000,
         executablePath: '/usr/bin/chromium', ignoreHTTPSErrors: true, acceptInsecureCerts: true,
         args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--ignore-certificate-errors']
     }

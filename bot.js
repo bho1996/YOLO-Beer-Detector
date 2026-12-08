@@ -672,6 +672,7 @@ const client = new Client({
     authTimeoutMs: 180000,
     puppeteer: {
         headless: true,
+        protocolTimeout: 180000,
         executablePath: '/usr/bin/chromium',
         ignoreHTTPSErrors: true,
         acceptInsecureCerts: true,
@@ -682,6 +683,7 @@ const client = new Client({
 
 client.on('qr', (qr) => {
     console.log('🔐 QR generato: serve scansione.');
+    try { fs.writeFileSync('/tmp/whatsapp_qr.txt', qr); } catch (e) { /* ignore */ }
     qrcode.generate(qr, { small: true });
 });
 
