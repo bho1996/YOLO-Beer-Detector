@@ -16,7 +16,7 @@ export const lbCols = (showUploads = false): Col[] => [
   { key: 'name', label: 'Drinker',
     fmt: (n: string, row: any) => `${row.flag}  ${n}${row.supporter ? ' 🍺' : ''}`,
     tdClass: (row: any) => row.left ? 'member-left' : '',
-    title: (row: any) => row.left ? 'Non più nel gruppo' : undefined as unknown as string },
+    title: (row: any) => row.left ? 'No longer in the group' : undefined as unknown as string },
   { key: 'score', label: 'Score', num: true },
   { key: 'pints', label: '🍺 Pints', num: true },
   { key: 'downs', label: '🎬 Downs (×5)', num: true },
