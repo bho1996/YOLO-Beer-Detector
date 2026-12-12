@@ -50,3 +50,6 @@ tr.clickable:hover td { background: rgba(255, 176, 46, .07); cursor: pointer; }
 .loading { min-height: 70vh; display: grid; place-items: center; text-align: center; font-size: 18px; color: var(--muted); }
 .loading .big { font-size: 64px; animation: bob 1.2s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-10px) rotate(-8deg) } }
+
+/* ex membri: segnale discreto senza icone, il badge supporter resta l'unico elemento in evidenza */
+.member-left { color: var(--muted); font-style: italic; }

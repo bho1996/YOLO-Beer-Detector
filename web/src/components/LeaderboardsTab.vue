@@ -30,10 +30,15 @@ const board = computed(() => {
   const reference = current.length ? rows.filter(r => monthKey(r.t) === monthKey(current[0].t - 1)) : []
   return leaderboard(current, props.v.data.users, reference)
 })
+const leftNames = computed(() => new Set(
+  props.v.data.members.filter(m => m.last !== props.v.data.memberSnapshot).map(m => m.name)
+))
 const filtered = computed(() => {
   const s = q.value.trim().toLowerCase()
-  return s ? board.value.filter(e => e.name.toLowerCase().includes(s) || e.nation.toLowerCase().includes(s)) : board.value
+  const rows = s ? board.value.filter(e => e.name.toLowerCase().includes(s) || e.nation.toLowerCase().includes(s)) : board.value
+  return rows.map(e => ({ ...e, left: leftNames.value.has(e.name) }))
 })
+const lbColumns = computed(() => lbCols(true))
 
 const st = computed(() => streaks(props.v.rows, props.v.refDay))
 const withName = <T extends { u: number }>(xs: T[]) => xs.map(x => ({ ...x, name: `${props.v.flag(x.u)}  ${props.v.name(x.u)}` }))
@@ -81,8 +86,8 @@ const deathCols: Col[] = [
 
   <div v-if="period === 'all' || period === 'month' || period === 'week'" class="card">
     <input v-model="q" type="search" placeholder="🔎 Search a drinker or a country…" style="margin-bottom:12px" />
-    <DataTable :cols="lbCols(true)" :rows="filtered" clickable sortable :pageSize="25" @select="r => emit('player', r.u)" />
-    <p class="small muted">{{ board.length.toLocaleString('en-US') }} drinkers · photo = 1 point, down video = 5 points · 🍺 = project supporter. ↑/↓ = rank change vs the previous period.</p>
+    <DataTable :cols="lbColumns" :rows="filtered" clickable sortable :pageSize="25" @select="r => emit('player', r.u)" />
+    <p class="small muted">{{ board.length.toLocaleString('en-US') }} drinkers · photo = 1 point, down video = 5 points · 🍺 = project supporter · nome in grigio = non più nel gruppo. ↑/↓ = rank change vs the previous period.</p>
   </div>
 
   <div v-else-if="period === 'death'" class="card">

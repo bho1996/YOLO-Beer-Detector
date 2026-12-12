@@ -56,7 +56,9 @@ const cell = (c: Col, r: any) => {
       </thead>
       <tbody>
         <tr v-for="(r, i) in sorted.slice(0, shown)" :key="i" :class="{ clickable }" @click="clickable && emit('select', r)">
-          <td v-for="c in cols" :key="c.key" :class="{ num: c.num }">{{ cell(c, r) }}</td>
+          <td v-for="c in cols" :key="c.key"
+              :class="[c.num ? 'num' : '', c.tdClass ? c.tdClass(r) : '']"
+              :title="c.title ? c.title(r) : undefined">{{ cell(c, r) }}</td>
         </tr>
         <tr v-if="!rows.length"><td :colspan="cols.length" class="muted">Nothing here yet 🍺</td></tr>
       </tbody>
