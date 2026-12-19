@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Your personal year in beer: a cinematic recap of the 1 Million Beers group." />
+    <meta property="og:title" content="🍻 Your Year in Beer — 1M Beers Recap" />
+    <meta property="og:description" content="A personal, shareable recap of a year of beers, streaks and good nights." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0d0a07" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍺</text></svg>" />
+    <link rel="prefetch" href="../data.json" />
+    <title>🍻 Your Year in Beer — 1M Beers Recap</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <div id="loading" class="status-screen">
+      <div class="status-card">
+        <div class="status-emoji beer-float">🍺</div>
+        <p>Pouring your year…</p>
+      </div>
+    </div>
+
+    <div id="error" class="status-screen" hidden>
+      <div class="status-card">
+        <div class="status-emoji">🫗</div>
+        <h1>Couldn't tap the keg</h1>
+        <p id="error-msg">The data didn't load.</p>
+        <div class="status-actions">
+          <button class="btn primary" id="retry-btn" type="button">Retry</button>
+          <a class="btn" href="../index.html">Back to the dashboard</a>
+        </div>
+      </div>
+    </div>
+
+    <div id="picker" class="picker-screen" hidden>
+      <header class="picker-head">
+        <a class="brand" href="../index.html">🍻 1M Beers <span>· Recap</span></a>
+        <p class="picker-lead">Select your nickname.</p>
+        <label class="search-wrap" for="user-search">
+          <span aria-hidden="true">🔍</span>
+          <input id="user-search" type="search" placeholder="Select your nickname…" autocomplete="off" spellcheck="false" />
+        </label>
+        <p class="picker-count" id="picker-count"></p>
+      </header>
+      <div class="picker-grid" id="picker-grid"></div>
+    </div>
+
+    <main id="recap" class="recap" hidden>
+      <div id="xmas-ribbon" class="xmas-ribbon" hidden>🎄 Christmas edition · 1M Beers Year in Beer</div>
+      <header class="topbar">
+        <a class="brand" href="../index.html">🍻 1M Beers <span>· Recap</span></a>
+        <div class="topbar-actions">
+          <span class="xmas-badge" id="xmas-badge" hidden>🎄</span>
+        </div>
+      </header>
+
+      <section id="hero" class="section hero" aria-labelledby="hero-title"></section>
+      <section id="best-shot" class="section" aria-labelledby="best-shot-title"></section>
+      <section id="when" class="section" aria-labelledby="when-title"></section>
+      <section id="consistency" class="section" aria-labelledby="consistency-title"></section>
+      <section id="style" class="section" aria-labelledby="style-title"></section>
+      <section id="group" class="section" aria-labelledby="group-title"></section>
+      <section id="numbers" class="section" aria-labelledby="numbers-title"></section>
+      <section id="cards" class="section" aria-labelledby="cards-title"></section>
+      <section id="media" class="section" aria-labelledby="media-title"></section>
+      <section id="outro" class="section" aria-labelledby="outro-title"></section>
+    </main>
+
+    <div id="admin" class="admin-screen" hidden>
+      <header class="picker-head">
+        <a class="brand" href="./">🍻 1M Beers <span>· Recap admin</span></a>
+        <p class="picker-lead">🎄 People who have opened the recap</p>
+      </header>
+      <div id="admin-body"></div>
+      <div class="status-actions" style="margin-top:26px"><a class="btn" href="./">← Back to the picker</a></div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

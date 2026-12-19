@@ -1,7 +1,7 @@
 import { computed, ref, watchEffect, type Ref } from 'vue'
 
 /**
- * Ritorna true se la data (in fuso Europe/Rome) ricade tra il 24 dicembre e il 6 gennaio inclusi.
+ * Ritorna true se la data (in fuso Europe/Rome) ricade tra il 24 dicembre e il 7 gennaio inclusi.
  */
 export function isChristmasDate(date: Date = new Date()): boolean {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -11,7 +11,7 @@ export function isChristmasDate(date: Date = new Date()): boolean {
   }).formatToParts(date)
   const month = Number(parts.find(p => p.type === 'month')?.value)
   const day = Number(parts.find(p => p.type === 'day')?.value)
-  return (month === 12 && day >= 24) || (month === 1 && day <= 6)
+  return (month === 12 && day >= 24) || (month === 1 && day <= 7)
 }
 
 function seasonStorageKey(date: Date = new Date()): string {

@@ -6,7 +6,7 @@ import { fmt, fmtDay } from '../lib/time'
 import BeerGlass from './BeerGlass.vue'
 import DonateButtons from './DonateButtons.vue'
 
-const props = defineProps<{ v: View; christmas?: boolean }>()
+const props = defineProps<{ v: View; christmas?: boolean; recapCta?: boolean }>()
 
 const pct = computed(() => props.v.total / CONFIG.goal)
 const last30 = computed(() => {
@@ -39,6 +39,7 @@ const eta = computed(() => {
         <div class="bar-caption"><span>0</span><span>{{ (pct * 100).toFixed(2) }}% of the way</span><span>1,000,000</span></div>
       </div>
       <div class="hero-actions">
+        <a v-if="recapCta" class="btn primary recap-cta" href="recap/?theme=christmas">🎁 Discover your 2026 recap</a>
         <div style="min-width:240px"><DonateButtons source="hero" label="🍻 Keep the tracker alive — buy the dev a pint" /></div>
       </div>
     </div>
