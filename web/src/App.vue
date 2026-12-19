@@ -111,6 +111,7 @@ const updatedAgo = computed(() => {
         <span class="pill" :title="'Database updated ' + updatedAgo">
           <span class="dot" :class="{ off: !isLive }" />{{ isLive ? 'LIVE · updated ' + updatedAgo : 'TIME MACHINE' }}
         </span>
+        <a class="btn sm" href="recap/" title="See your personal year in beer">🎬 Year in Review</a>
         <button
           v-if="showToggle"
           class="xmas-toggle"
@@ -149,7 +150,7 @@ const updatedAgo = computed(() => {
         ⏳ Time machine: you're looking at the group as it was at the end of {{ fmtDay(sliderDay) }}.
       </div>
 
-      <HeroSection :v="view" :christmas="isChristmas" />
+      <HeroSection :v="view" :christmas="isChristmas" :recap-cta="isChristmas" />
       <MissionControl :v="view" />
 
       <section class="section grid g2">

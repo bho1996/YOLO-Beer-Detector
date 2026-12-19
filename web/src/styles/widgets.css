@@ -49,6 +49,19 @@
 .btn.primary:hover { filter: brightness(1.07); }
 .btn.sm { padding: 6px 12px; font-size: 13px; border-radius: 10px; }
 .btn.block { width: 100%; }
+@keyframes recapPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 193, 7, 0.45), 0 0 0 0 rgba(255, 165, 0, 0.4); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 193, 7, 0.9), 0 0 0 16px rgba(255, 165, 0, 0); }
+}
+.btn.recap-cta {
+  padding: 16px 26px;
+  font-size: 18px;
+  border-radius: 12px;
+  animation: recapPulse 2.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn.recap-cta { animation: none; }
+}
 
 /* tabs */
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 14px; scrollbar-width: thin; scrollbar-color: var(--amber) rgba(255,255,255,.06); }
