@@ -111,7 +111,6 @@ const updatedAgo = computed(() => {
         <span class="pill" :title="'Database updated ' + updatedAgo">
           <span class="dot" :class="{ off: !isLive }" />{{ isLive ? 'LIVE · updated ' + updatedAgo : 'TIME MACHINE' }}
         </span>
-        <a class="btn sm" href="recap/" title="See your personal year in beer">🎬 Year in Review</a>
         <button
           v-if="showToggle"
           class="xmas-toggle"
