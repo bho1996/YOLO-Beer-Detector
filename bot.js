@@ -22,13 +22,7 @@ const SYNC_CONSENSO_MIN = 3;        // messaggi concordi necessari per correzion
 const SYNC_CONSENSO_TOLL = 30;      // "concordi" = entro 30 birre l'uno dall'altro
 const SYNC_INTERVALLO_MS = 15 * 60 * 1000;  // sync periodico ogni 15 min
 
-function dataOraToSeconds(valore) {
-    const m = /^(\d{2})\/(\d{2})\/(\d{2}),\s*(\d{2}):(\d{2})$/.exec(String(valore || ''));
-    if (!m) return 0;
-    return Math.floor(new Date(
-        2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]),
-    ).getTime() / 1000);
-}
+
 const CONSENSO_FINESTRA_MS = 10 * 60 * 1000; // 2 persone entro 10 minuti per alzare il totale
 const pendingTotals = new Map();
 const mediaIndex = new Map();               // dimensione file -> nomi file
@@ -421,8 +415,6 @@ async function rimuoviEccesso(eccesso) {
     return risultato.changes;
 }
 
-let consensoChatPrecedente = { valore: null, cicli: 0 };
-
 async function syncPeriodicoConChat() {
     try {
         const tutteLeChat = await client.getChats();
@@ -432,15 +424,11 @@ async function syncPeriodicoConChat() {
         // Raccogli i totali scritti negli ultimi 50 messaggi (1 valore per messaggio: l'ultimo numero)
         const messaggi = await gruppo.fetchMessages({ limit: 50 });
         const totali = [];
-        const timestampTotali = [];
         for (const m of messaggi) {
             const match = (m.body || "").match(/\b\d{5,6}\b/g);
             if (match) {
                 const v = parseInt(match[match.length - 1]);
-                if (v > 10000) {
-                    totali.push(v);
-                    timestampTotali.push(Number(m.timestamp) || 0);
-                }
+                if (v > 10000) totali.push(v);
             }
         }
         if (totali.length === 0) return;
@@ -486,23 +474,8 @@ async function syncPeriodicoConChat() {
         }
 
         if (gap < 0) {
-            if (consensoChatPrecedente.valore === massimo) consensoChatPrecedente.cicli++;
-            else consensoChatPrecedente = { valore: massimo, cicli: 1 };
-            if (consensoChatPrecedente.cicli < 2) {
-                console.log(`🔎 Sync ↓: ${massimo} visto una sola volta. Attendo il ciclo successivo.`);
-                return;
-            }
-            const ultimoMessaggioChat = Math.max(...timestampTotali, 0);
-            const righe = await db.all("SELECT data_ora, punti FROM log_birre");
-            const birreDopoChat = righe.filter(
-                (r) => r.punti > 0 && dataOraToSeconds(r.data_ora) > ultimoMessaggioChat,
-            ).length;
-            if (-gap <= birreDopoChat) {
-                console.log(`🔎 Sync ↓: chat indietro di ${-gap}, ma ${birreDopoChat} birre contate dopo l'ultimo messaggio. Salto.`);
-                return;
-            }
-        } else {
-            consensoChatPrecedente = { valore: null, cicli: 0 };
+            console.log(`🔎 Sync ↓: chat a ${massimo}, DB a ${dbTotal}. Nessuna correzione automatica verso il basso (allineamento manuale).`);
+            return;
         }
 
         if (migliorSupporto < SYNC_CONSENSO_MIN) {
