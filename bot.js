@@ -421,6 +421,8 @@ async function rimuoviEccesso(eccesso) {
     return risultato.changes;
 }
 
+let consensoChatPrecedente = { valore: null, cicli: 0 };
+
 async function syncPeriodicoConChat() {
     try {
         const tutteLeChat = await client.getChats();
@@ -484,6 +486,12 @@ async function syncPeriodicoConChat() {
         }
 
         if (gap < 0) {
+            if (consensoChatPrecedente.valore === massimo) consensoChatPrecedente.cicli++;
+            else consensoChatPrecedente = { valore: massimo, cicli: 1 };
+            if (consensoChatPrecedente.cicli < 2) {
+                console.log(`🔎 Sync ↓: ${massimo} visto una sola volta. Attendo il ciclo successivo.`);
+                return;
+            }
             const ultimoMessaggioChat = Math.max(...timestampTotali, 0);
             const righe = await db.all("SELECT data_ora, punti FROM log_birre");
             const birreDopoChat = righe.filter(
@@ -493,6 +501,8 @@ async function syncPeriodicoConChat() {
                 console.log(`🔎 Sync ↓: chat indietro di ${-gap}, ma ${birreDopoChat} birre contate dopo l'ultimo messaggio. Salto.`);
                 return;
             }
+        } else {
+            consensoChatPrecedente = { valore: null, cicli: 0 };
         }
 
         if (migliorSupporto < SYNC_CONSENSO_MIN) {
