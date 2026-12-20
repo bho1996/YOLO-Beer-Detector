@@ -250,7 +250,7 @@
       .slice(0, 8)
       .map((r) => ({ t: r.t, video: r.video, score: r.score, beers: r.beers }));
     const userMedia = [...userRows]
-      .sort((a, b) => b.t - a.t)
+      .sort((a, b) => a.t - b.t)
       .map((r) => {
         const name = MEDIA_INDEX[String(r.file).trim()];
         if (!name) return null;
@@ -490,6 +490,7 @@
     btn.addEventListener('click', () => {
       const next = m.userMedia.slice(shown, shown + MEDIA_PAGE);
       list.insertAdjacentHTML('beforeend', next.map(mediaTileHtml).join(''));
+      track('show_all_click');
       bindMediaErrors(list);
       shown += next.length;
       const remaining = m.userMedia.length - shown;
@@ -607,6 +608,10 @@
     for (const id of ['loading', 'error', 'picker', 'recap', 'admin']) el(id).hidden = id !== name;
   }
 
+  function track(name, data) {
+    if (window.umami && typeof window.umami.track === 'function') window.umami.track(name, data);
+  }
+
   function toast(msg) {
     const t = el('toast');
     t.textContent = msg;
@@ -686,6 +691,7 @@
         const v = m.heat[d][h];
         const peak = d === m.peak.dow && h === m.peak.hour && m.peak.value > 0;
         caption.innerHTML = `<b>${WEEKDAYS[d]} ${pad2(h)}:00</b> · ${v} ${v === 1 ? 'beer' : 'beers'}${peak ? ' · your peak window' : ''}`;
+        track('heat_cell_click');
       };
       cell.addEventListener('click', show);
       cell.addEventListener('mouseenter', show);
@@ -701,6 +707,7 @@
         caption.innerHTML = `<b>${MONTHS[i]}</b> · ${fmt(x.beers)} beers · ${fmt(x.score)} pts · ${x.days} active days`;
         document.querySelectorAll('#numbers .month-bar').forEach((o) => o.classList.remove('active'));
         bar.classList.add('active');
+        track('month_click');
       };
       bar.addEventListener('mouseenter', show);
       bar.addEventListener('click', show);
@@ -713,6 +720,7 @@
     const theme = new URLSearchParams(location.search).get('theme');
     if (theme === 'christmas' || theme === 'default') p.set('theme', theme);
     const url = `${location.origin}${location.pathname}${p.toString() ? `?${p}` : ''}`;
+    track('copy_link');
     try {
       await navigator.clipboard.writeText(url);
       toast('Link copied!');
@@ -771,6 +779,7 @@
 
   function render() {
     const m = compute(state.idx, state.year);
+    track('recap_open');
     document.querySelectorAll('#recap .section').forEach((s) => { s.hidden = false; });
     if (!m.uploads) {
       document.querySelectorAll('#recap .section').forEach((s) => { if (s.id !== 'hero') s.hidden = true; });
