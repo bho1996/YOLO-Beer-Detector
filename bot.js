@@ -466,45 +466,24 @@ async function syncPeriodicoConChat() {
         }
 
         const gap = massimo - dbTotal;
-
-        // CASO 0: scostamento grande (es. un messaggio sbagliato accettato in passato).
-        // Si corregge SOLO con consenso forte di più messaggi, in entrambe le direzioni.
-        if (Math.abs(gap) > 100) {
-            if (!consensoForte) {
-                console.log(`🔎 Sync: scostamento ${gap} senza consenso sufficiente. Salto.`);
-                return;
-            }
-            console.log(`🔎 Sync ⚖️: ${supporto(massimo)} messaggi concordano su ~${massimo}. Correggo ${dbTotal} → ${massimo} (${gap > 0 ? '+' : ''}${gap}).`);
-            await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", massimo);
-            await sincronizzaGit(`🤖 Auto-sync (consenso): totale a ${massimo}`);
+        if (gap === 0) {
+            console.log(`🔎 Sync: totali già allineati (${dbTotal}).`);
             return;
         }
 
-        // CASO A: il gruppo è AVANTI → allinea verso l'alto
-        if (gap > 0 && gap <= 100) {
-            console.log(`🔎 Sync ↑: allineo ${dbTotal} → ${massimo} (+${gap}).`);
-            await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", massimo);
-            await sincronizzaGit(`🤖 Auto-sync: totale a ${massimo}`);
+        if (migliorSupporto < SYNC_CONSENSO_MIN) {
+            console.log(`🔎 Sync: gap ${gap > 0 ? '+' : ''}${gap} senza consenso sufficiente. Salto.`);
+            return;
+        }
+        if (Math.abs(gap) > SALTO_MAX_SICUREZZA && !consensoForte) {
+            console.log(`🔎 Sync: salto ${gap > 0 ? '+' : ''}${gap} troppo grande senza maggioranza. Salto.`);
             return;
         }
 
-        // CASO B: il gruppo è INDIETRO → il DB ha contato troppo
-        if (gap < 0) {
-            const eccesso = -gap;  // quantità da rimuovere
-            if (eccesso > 100) {
-                console.log(`🔎 Sync ↓: gap troppo grande (${eccesso}), probabilmente outlier. Salto.`);
-                return;
-            }
-            // NB: le righe delle foto NON vengono mai modificate/cancellate.
-            // Si aggiorna solo il contatore ufficiale; la dashboard gestisce la differenza.
-            console.log(`🔎 Sync ↓: DB ha ${eccesso} punti in più del gruppo. Aggiorno solo il totale ufficiale.`);
-            // Abbassa il totale al valore reale del gruppo
-            await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", massimo);
-            await sincronizzaGit(`🤖 Auto-sync: corretto eccesso, totale a ${massimo}`);
-            return;
-        }
-
-        console.log(`🔎 Sync: totali già allineati (${dbTotal}).`);
+        const direzione = gap > 0 ? '↑' : '↓';
+        console.log(`🔎 Sync ${direzione}: allineo ${dbTotal} → ${massimo} (${gap > 0 ? '+' : ''}${gap}, ${supporto(massimo)} messaggi concordi).`);
+        await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", massimo);
+        await sincronizzaGit(`🤖 Auto-sync: totale a ${massimo}`);
     } catch (e) {
         console.log("⚠️ Sync periodico fallito:", e.message);
     }
@@ -758,7 +737,14 @@ function pubblicaFotoDelGiorno() {
 }
 
 // ==========================================
-// SYNC GIORNALIERO alle 7:00 del mattino
+// SYNC DEL CONTATORE ogni 15 minuti (con consenso, in entrambe le direzioni)
+// ==========================================
+setInterval(async () => {
+    await syncPeriodicoConChat();
+}, SYNC_INTERVALLO_MS);
+
+// ==========================================
+// GIORNALIERO alle 7:00: snapshot membri + Picture of the Day
 // ==========================================
 setInterval(async () => {
     const ora = new Date();
@@ -767,13 +753,12 @@ setInterval(async () => {
 
     // Esegui solo se sono passate le 7:00 E non è ancora stato fatto oggi
     if (ore >= 7 && ultimoSyncDate !== oggi) {
-        console.log(`⏰ Sync giornaliero delle 7:00 - avviato il ${oggi}`);
-        await syncPeriodicoConChat();
+        console.log(`⏰ Job giornaliero delle 7:00 - avviato il ${oggi}`);
         await aggiornaMembriGruppo();      // prima della POTD: così il push include anche i membri
         await pubblicaFotoDelGiorno();
         ultimoSyncDate = oggi;
     }
-}, 10 * 60 * 1000);  // controlla ogni 10 minuti se è ora di fare il sync
+}, 10 * 60 * 1000);
 setInterval(async () => {
     const pronto = Boolean(client.info);
     const browserVivo = Boolean(client.pupBrowser && client.pupBrowser.connected);
