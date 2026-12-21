@@ -268,14 +268,8 @@ async function allineaTotale(nuovoValore, fonte, utente) {
     if (nuovoValore === totaleAttuale) return { aggiornato: false, delta: 0 };
 
     if (nuovoValore < totaleAttuale) {
-        const eccesso = totaleAttuale - nuovoValore;
-        if (eccesso > 100) {
-            console.log(`⚠️ [${fonte}] Ribasso di ${eccesso} troppo grande. Ignorato (outlier).`);
-            return { aggiornato: false, delta: 0 };
-        }
-        await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", nuovoValore);
-        console.log(`🔽 [${fonte}] Totale: ${totaleAttuale} → ${nuovoValore} (-${eccesso})`);
-        return { aggiornato: true, delta: -eccesso };
+        console.log(`⏭️ [${fonte}] ${nuovoValore} < ${totaleAttuale}. Nessun ribasso automatico (allineamento manuale).`);
+        return { aggiornato: false, delta: 0 };
     }
 
     const salto = nuovoValore - totaleAttuale;
