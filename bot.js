@@ -21,6 +21,7 @@ const SYNC_FINESTRA = 150;          // il sync considera valori entro ±150 dal 
 const SYNC_CONSENSO_MIN = 3;        // messaggi concordi necessari per correzioni > 100
 const SYNC_CONSENSO_TOLL = 30;      // "concordi" = entro 30 birre l'uno dall'altro
 const SYNC_INTERVALLO_MS = 15 * 60 * 1000;  // sync periodico ogni 15 min
+const VIDEO_CENTINAIO_FINESTRA = 10;        // il video conta solo vicino al centinaio
 
 
 const CONSENSO_FINESTRA_MS = 10 * 60 * 1000; // 2 persone entro 10 minuti per alzare il totale
@@ -528,6 +529,11 @@ async function initDatabase() {
         nome_file TEXT PRIMARY KEY,
         dur_ms INTEGER NOT NULL
     )`);
+    await db.run(`CREATE TABLE IF NOT EXISTS video_centinaia (
+        centinaio INTEGER PRIMARY KEY,
+        nome_file TEXT NOT NULL,
+        data_ora TEXT NOT NULL
+    )`);
     await caricaHashPerceptuali();
     await caricaPhash();
     await caricaVideoDurate();
@@ -973,7 +979,23 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                 registraMedia(nome_file);
 
                 if (tipo_file === "video") {
-                    await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
+                    const totaleVideo = await leggiTotale();
+                    const resto = totaleVideo % 100;
+                    const vicinoAlCentinaio = resto <= VIDEO_CENTINAIO_FINESTRA || resto >= 100 - VIDEO_CENTINAIO_FINESTRA;
+                    const centinaio = Math.round(totaleVideo / 100);
+                    if (!vicinoAlCentinaio) {
+                        console.log(`🎬 Video lontano dal centinaio (${totaleVideo}): non conteggiato.`);
+                        return;
+                    }
+                    const gia = await db.get('SELECT nome_file FROM video_centinaia WHERE centinaio = ?', [centinaio]);
+                    if (gia) {
+                        console.log(`🎬 Centinaio ${centinaio * 100} già segnato da ${gia.nome_file}: ${nome_file} non conteggiato.`);
+                        return;
+                    }
+                    const inseritoVideo = await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
+                    if (inseritoVideo) {
+                        await db.run('INSERT OR IGNORE INTO video_centinaia(centinaio, nome_file, data_ora) VALUES(?, ?, ?)', [centinaio, nome_file, data_ora]);
+                    }
                 } else if (tipo_file === "foto") {
                     console.log(`📥 Foto in coda AI: ${nome_file}`);
                     codaAI.push(async () => {
