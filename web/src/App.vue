@@ -16,12 +16,20 @@ import NationsTab from './components/NationsTab.vue'
 import PlayerTab from './components/PlayerTab.vue'
 import HealthTab from './components/HealthTab.vue'
 import WeeklyTab from './components/WeeklyTab.vue'
+import SurveyResults from './components/SurveyResults.vue'
 import SupportFooter from './components/SupportFooter.vue'
 
 const { data, error, lastCheck } = useDataset()
 
 // "adesso" (ora di Roma) che avanza da solo
 const now = ref(romeNow())
+function surveyWindowOpen(): boolean {
+  const iso = isoDay(dayOf(now.value))
+  const month = Number(iso.slice(5, 7))
+  const day = Number(iso.slice(8, 10))
+  return (month === 12 && day >= 24) || (month === 1 && day <= 31)
+}
+const surveyTabVisible = computed(() => { void now.value; return surveyWindowOpen() })
 const { isChristmas, showToggle, urlTheme, toggleChristmas } = useChristmasTheme(now)
 const { muted: musicMuted, playing: musicPlaying, needsGesture: musicNeedsGesture, toggleMute } = useJingleBells(isChristmas)
 let timer: number | undefined
@@ -44,10 +52,14 @@ const TABS = [
   { id: 'player', label: '👤 Player' },
   { id: 'health', label: '🩺 Data Health' },
   { id: 'weekly', label: '📰 Weekly' },
+  { id: 'survey', label: '🎁 Group Survey' },
 ] as const
 type TabId = typeof TABS[number]['id']
 const params = new URLSearchParams(location.search)
-const tab = ref<TabId>((TABS.find(t => t.id === params.get('tab'))?.id) ?? 'leaderboards')
+const initialTab = TABS.find(t => t.id === params.get('tab'))?.id ?? 'leaderboards'
+const tab = ref<TabId>(initialTab === 'survey' && !surveyWindowOpen() ? 'leaderboards' : initialTab)
+const visibleTabs = computed(() => TABS.filter(t => t.id !== 'survey' || surveyTabVisible.value))
+watch(surveyTabVisible, (visible) => { if (!visible && tab.value === 'survey') tab.value = 'leaderboards' })
 const playerName = ref<string | null>(params.get('player'))
 const pinnedDay = ref<number | null>(params.get('date') ? dayFromIso(params.get('date')!) : null)
 
@@ -159,7 +171,7 @@ const updatedAgo = computed(() => {
 
       <section id="tabs" class="section">
         <nav class="tabs" ref="tabsNav">
-          <button v-for="t in TABS" :key="t.id" :class="{ active: tab === t.id }" @click="tab = t.id">{{ t.label }}</button>
+          <button v-for="t in visibleTabs" :key="t.id" :class="{ active: tab === t.id }" @click="tab = t.id">{{ t.label }}</button>
         </nav>
         <LeaderboardsTab v-if="tab === 'leaderboards'" :v="view" @player="openPlayer" />
         <StatsTab v-else-if="tab === 'stats'" :v="view" />
@@ -167,6 +179,7 @@ const updatedAgo = computed(() => {
         <PlayerTab v-else-if="tab === 'player'" :v="view" :player="playerU" @player="openPlayer" />
         <HealthTab v-else-if="tab === 'health'" :v="view" />
         <WeeklyTab v-else-if="tab === 'weekly'" :v="view" />
+        <SurveyResults v-else-if="tab === 'survey'" :v="view" />
       </section>
 
       <SupportFooter :supporters="data?.supporters" />

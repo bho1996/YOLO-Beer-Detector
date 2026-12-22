@@ -9,6 +9,35 @@
   const VISITS_KEY = 'beers_recap_visits';
   const DONATE_URL = 'https://buy.stripe.com/dRm8wHbyFdS90ss1Fe6EU00?client_reference_id=web_recap';
   const RECAP_YEAR = 2026;
+  const API_BASE = 'https://api.nas-casa.win';
+  const DEV_API_OVERRIDE = (() => {
+    const raw = new URLSearchParams(location.search).get('api');
+    return raw && /^https?:\/\//i.test(raw) ? raw.replace(/\/+$/, '') : null;
+  })();
+  const DEV_POPUP_FORCE = new URLSearchParams(location.search).get('popup') === '1';
+  const BEER_OPTIONS = ['Stout', 'IPA', 'Lager', 'Weiss', 'Sour', 'Belgian', 'Other'];
+  const SURVEY_QUESTIONS = [
+    { id: 'xmas_beer', type: 'single', emoji: '🎄', title: "What's in your glass at Christmas dinner?", options: BEER_OPTIONS, other: true },
+    { id: 'nye_toast', type: 'single', emoji: '🥂', title: "New Year's Eve toast?", options: BEER_OPTIONS, other: true },
+    { id: 'fav_style', type: 'multiple', max: 2, emoji: '🍺', title: 'Your all-time style?', options: BEER_OPTIONS, other: true },
+    {
+      id: 'strength', type: 'single', emoji: '💪', title: 'Preferred strength?', other: true,
+      options: ['Alcohol-free', 'Session (<4%)', 'Standard (4–6%)', 'Strong (6–9%)', 'Imperial (9%+)', 'Other'],
+    },
+    { id: 'temperature', type: 'single', emoji: '❄️', title: 'Best served?', options: ['Ice cold', 'Cold', 'Cellar', 'Room temp', 'Other'], other: true },
+    {
+      id: 'brewery', type: 'single', emoji: '🏭', title: 'Favourite brewery?', other: true,
+      options: ['Local craft', 'Belgian', 'German', 'British', 'American craft', 'Italian craft', 'Other'],
+      otherLabel: 'Name the brewery (optional)',
+    },
+    { id: 'beer_of_life', type: 'text', emoji: '⭐', title: 'The beer of your life?' },
+    { id: 'place', type: 'single', emoji: '📍', title: 'Where do you drink most?', options: ['Bar', 'Home', 'Pub', 'Parties', 'Outdoors', 'Other'], other: true },
+    { id: 'pairing', type: 'single', emoji: '🍕', title: 'Best food pairing?', options: ['Pizza', 'Meat', 'Fish', 'Cheese', 'Dessert', 'Nothing', 'Other'], other: true },
+    { id: 'luis', type: 'single', emoji: '👋', title: 'Bring Luis back?', options: ['Yes', 'No', 'Neutral', "I don't know who Luis is", 'Other'], other: true },
+    { id: 'ryan', type: 'single', emoji: '🏃', title: "Were you at Ryan's Marathon?", options: ['Yes', 'No', 'What marathon?', 'Other'], other: true },
+    { id: 'eta_1m', type: 'date', emoji: '🎯', title: 'When will we hit 1,000,000 beers?', other: true, otherLabel: 'Why that date? (optional)' },
+    { id: 'shoutout', type: 'text', emoji: '📣', title: 'Anything you want the group to know?' },
+  ];
   const MEDIA_PAGE = 24;
   const PINT_PRICE_EUR = 5.5;
   const MIN_PER_DAY = 1440;
@@ -62,6 +91,8 @@
   let DATA = null;
   let MEDIA_INDEX = {};
   let state = { user: null, idx: null, year: RECAP_YEAR };
+  let survey = null;
+  let surveyReturnTimer = null;
   let toastTimer = null;
 
   function parseData(raw) {
@@ -528,10 +559,11 @@
       <div class="kicker reveal">09 · THE END</div>
       <h2 class="reveal" id="outro-title">What a <em>year</em>, ${esc(m.user.name)}.</h2>
       <p class="subtitle reveal">${fmt(m.beers)} beers and counting. Here's to another round.</p>
-      <div class="outro-actions reveal">
-        <button class="btn primary" id="copy-link" type="button">🔗 Copy your recap link</button>
-        <a class="btn" href="${dashboardUrl}">📊 Open the dashboard</a>
-      </div>
+       <div class="outro-actions reveal">
+         <button class="btn primary" id="copy-link" type="button">🔗 Copy your recap link</button>
+         <a class="btn" href="${dashboardUrl}">📊 Open the dashboard</a>
+         ${surveyWrapButton()}
+       </div>
       <div class="donate-cta reveal">
         <span>🍻 Enjoyed the ride? Keep the counter running.</span>
         <a class="btn primary" href="${DONATE_URL}" target="_blank" rel="noopener noreferrer">Buy the dev a pint</a>
@@ -544,9 +576,567 @@
       <div class="kicker reveal">🍻 ${m.year} · YEAR IN BEER</div>
       <h2 class="reveal" id="hero-title">No beers in <em>${m.year}</em></h2>
       <p class="subtitle reveal">${esc(m.user.flag)} ${esc(m.user.name)} didn't post any approved beers that year.</p>
-      <div class="empty-year reveal">
-        <a class="btn" href="./">← Select your nickname</a>
-      </div>`;
+       <div class="empty-year reveal">
+         <a class="btn" href="./">← Select your nickname</a>
+         ${surveyWrapButton()}
+       </div>`;
+  }
+
+  function apiBase() {
+    return DEV_API_OVERRIDE || API_BASE;
+  }
+
+  function seasonYear() {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', year: 'numeric', month: 'numeric' })
+        .formatToParts(new Date()).map((p) => [p.type, p.value]),
+    );
+    const year = Number(parts.year);
+    return Number(parts.month) === 1 ? year - 1 : year;
+  }
+
+  function surveyVisible() {
+    return isRecapChristmas();
+  }
+
+  function getSurveyToken(season) {
+    const key = `beers_survey_token_${season}`;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    try {
+      let token = localStorage.getItem(key);
+      if (!token || !uuidRe.test(token)) {
+        token = window.crypto && crypto.randomUUID
+          ? crypto.randomUUID()
+          : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+              const r = Math.random() * 16 | 0;
+              return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+            });
+        localStorage.setItem(key, token);
+      }
+      return token;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function apiFetch(path, options) {
+    const opts = options || {};
+    const method = opts.method || 'GET';
+    const headers = { ...(opts.headers || {}) };
+    if (method !== 'GET' && method !== 'HEAD') headers['Content-Type'] = 'application/json';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(`${apiBase()}${path}`, { ...opts, method, headers, signal: controller.signal });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body && body.error) msg = body.error;
+        } catch (e) { /* non-JSON error body */ }
+        throw new Error(msg);
+      }
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function surveyWrapButton() {
+    if (!surveyVisible()) return '';
+    return '<button class="btn primary survey-outro-cta" id="survey-open" type="button"><span class="survey-outro-gift">🎁</span> Unwrap the group survey</button>';
+  }
+
+  function bindSurveyOpen() {
+    const btn = el('survey-open');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      track('survey_open');
+      const section = el('survey');
+      if (!section) return;
+      section.hidden = false;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      section.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    });
+  }
+
+  function closeSurveyPopup() {
+    const modal = el('survey-modal');
+    if (modal) modal.hidden = true;
+  }
+
+  function showSurveyPopup() {
+    const modal = el('survey-modal');
+    if (!modal || !modal.hidden) return;
+    modal.hidden = false;
+    track('survey_popup_view');
+    const openBtn = el('survey-modal-open');
+    if (openBtn) openBtn.focus();
+  }
+
+  function bindSurveyPopup() {
+    const modal = el('survey-modal');
+    if (!modal) return;
+    modal.querySelectorAll('[data-close-popup]').forEach((node) => {
+      node.addEventListener('click', closeSurveyPopup);
+    });
+    const openBtn = el('survey-modal-open');
+    if (openBtn) openBtn.addEventListener('click', () => {
+      closeSurveyPopup();
+      track('survey_open');
+      const section = el('survey');
+      if (!section) return;
+      section.hidden = false;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      section.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.hidden) closeSurveyPopup();
+    });
+  }
+
+  function watchForSurveyPopup() {
+    const force = DEV_POPUP_FORCE;
+    const season = survey ? survey.season : seasonYear();
+    const key = `beers_survey_popup_${season}`;
+    let seen = false;
+    try { seen = sessionStorage.getItem(key) === '1' && !force; } catch (err) { /* ignore */ }
+    if (seen || !survey) return;
+    const outro = el('outro');
+    const anchor = outro && !outro.hidden ? outro : el('hero');
+    if (!anchor) return;
+    const reveal = () => {
+      showSurveyPopup();
+      try { sessionStorage.setItem(key, '1'); } catch (err) { /* ignore */ }
+    };
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          io.disconnect();
+          reveal();
+        }
+      }, { rootMargin: '0px 0px -15% 0px' });
+      io.observe(anchor);
+    } else {
+      const onScroll = () => {
+        if (anchor.getBoundingClientRect().top < window.innerHeight * 0.85) {
+          window.removeEventListener('scroll', onScroll);
+          reveal();
+        }
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+    }
+  }
+
+  function renderSurvey(html) {
+    const section = el('survey');
+    if (!section) return;
+    section.innerHTML = html;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (window.gsap && window.ScrollTrigger && !reduce && window.innerWidth >= 640) {
+      const items = section.querySelectorAll('.survey-anim');
+      if (items.length) {
+        gsap.from(items, {
+          y: 26, opacity: 0, duration: 0.65, stagger: 0.08, ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        });
+      }
+      ScrollTrigger.refresh();
+    }
+  }
+
+  function surveyKicker() {
+    return '<div class="kicker">🎁 10 · THE GROUP SURVEY</div>';
+  }
+
+  function surveyCountHtml(n) {
+    return `<div class="survey-count">👥 <b>${fmt(n)}</b> ${n === 1 ? 'person has' : 'people have'} answered so far</div>`;
+  }
+
+  function showSurveyError(msg) {
+    const node = el('survey-error');
+    if (!node) return;
+    node.textContent = msg;
+    node.hidden = false;
+  }
+
+  function hideSurveyError() {
+    const node = el('survey-error');
+    if (node) {
+      node.textContent = '';
+      node.hidden = true;
+    }
+  }
+
+  async function renderSurveySection() {
+    const section = el('survey');
+    if (!section) return;
+    if (!surveyVisible()) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    const season = seasonYear() || RECAP_YEAR;
+    const token = getSurveyToken(season);
+    survey = { season, token, status: null, answers: {}, index: 0 };
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim"><p class="subtitle">Opening the envelope…</p></div>`);
+
+    try {
+      survey.status = await apiFetch(`/status?season=${encodeURIComponent(season)}`);
+    } catch (err) {
+      renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim"><h2 id="survey-title">The survey is <em>offline</em>.</h2><p class="survey-hint">Could not reach the survey service at ${esc(apiBase())} (${esc(err.message)}). Check that the API is running, then retry.</p><div class="survey-actions"><button class="btn" id="survey-retry" type="button">Retry</button></div></div>`);
+      const retry = el('survey-retry');
+      if (retry) retry.addEventListener('click', renderSurveySection);
+      return;
+    }
+
+    if (!token) {
+      renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim"><h2 id="survey-title">Anonymous storage <em>unavailable</em>.</h2><p class="survey-hint">This browser is blocking local storage, so a private survey token cannot be created. Enable it and reload to take part.</p></div>`);
+      return;
+    }
+    watchForSurveyPopup();
+
+    if (survey.status.phase === 'open') {
+      try {
+        const me = await apiFetch(`/me?season=${encodeURIComponent(season)}&token=${encodeURIComponent(token)}`);
+        if (me.answered) {
+          survey.answers = me.answers && typeof me.answers === 'object' ? me.answers : {};
+          renderAlreadyAnswered();
+        } else {
+          renderSurveyIntro();
+        }
+      } catch (err) {
+        renderSurveyIntro();
+      }
+      return;
+    }
+
+    if (survey.status.results_available) {
+      showDashboardResults();
+      return;
+    }
+
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim"><h2 id="survey-title">Coming <em>December 24</em>.</h2><p class="survey-hint">The anonymous group survey opens on Christmas Eve. Results land on 7 January — until then, only the live participant count is visible.</p>${surveyCountHtml(survey.status.responses || 0)}</div>`);
+  }
+
+  function renderSurveyIntro() {
+    const n = survey.status.responses || 0;
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim">
+      <h2 id="survey-title">One last thing, <em>off the record.</em></h2>
+      <p class="survey-hint">13 quick questions about beer and the group (${survey.season} edition). No name, no phone number — just a random anonymous token on this device. You can edit your answers any time while the survey is open.</p>
+      ${surveyCountHtml(n)}
+      <div class="survey-actions"><button class="btn primary" id="survey-start" type="button">Start the survey →</button></div>
+      <p class="survey-note">Full results are published on 7 January. Until then you'll only see the live count.</p>
+    </div>`);
+    const start = el('survey-start');
+    if (start) start.addEventListener('click', () => {
+      survey.index = 0;
+      renderQuestion(0);
+    });
+  }
+
+  function renderAlreadyAnswered() {
+    const n = survey.status.responses || 0;
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim">
+      <h2 id="survey-title">You're <em>already in.</em></h2>
+      <p class="survey-hint">Your anonymous answers are saved under a random token on this device. You can change them while the survey is open.</p>
+      ${surveyCountHtml(n)}
+      <div class="survey-actions">
+        <button class="btn primary" id="survey-edit" type="button">Edit my answers</button>
+        <button class="btn" id="survey-review" type="button">View my answers</button>
+      </div>
+    </div>`);
+    bindEditButton();
+    bindReviewButton();
+  }
+
+  function bindEditButton() {
+    const btn = el('survey-edit');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      clearInterval(surveyReturnTimer);
+      track('survey_edit');
+      survey.index = 0;
+      renderQuestion(0);
+    });
+  }
+
+  function bindReviewButton() {
+    const btn = el('survey-review');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      clearInterval(surveyReturnTimer);
+      renderAnswersReview();
+    });
+  }
+
+  function renderQuestion(i) {
+    const q = SURVEY_QUESTIONS[i];
+    if (!q) return;
+    survey.index = i;
+    const value = survey.answers[q.id];
+    const other = survey.answers[`${q.id}_other`] || '';
+    const pct = ((i + 1) / SURVEY_QUESTIONS.length * 100).toFixed(1);
+    let inputHtml = '';
+
+    if (q.type === 'single' || q.type === 'multiple') {
+      const selected = q.type === 'multiple'
+        ? (Array.isArray(value) ? value : [])
+        : (value ? [value] : []);
+      inputHtml = `<div class="survey-options">${q.options.map((o) => {
+        const on = selected.includes(o);
+        return `<button class="survey-opt${on ? ' selected' : ''}" type="button" data-opt="${esc(o)}" aria-pressed="${on}">${esc(o)}${on ? '<span class="tick">✓</span>' : ''}</button>`;
+      }).join('')}</div>`;
+    } else if (q.type === 'text') {
+      inputHtml = `<label class="survey-field"><span>Your answer</span><textarea class="survey-text" maxlength="280" placeholder="Type your answer…">${esc(value || '')}</textarea></label>`;
+    } else if (q.type === 'date') {
+      inputHtml = `<label class="survey-field"><span>Pick a date</span><input class="survey-date" type="date" value="${esc(value || '')}" /></label>`;
+    }
+    if (q.other) {
+      inputHtml += `<label class="survey-field"><span>${esc(q.otherLabel || 'Other (write your own)')} (optional)</span><input class="survey-other" type="text" maxlength="280" placeholder="Write your own…" value="${esc(other)}" /></label>`;
+    }
+
+    const hint = q.type === 'multiple'
+      ? `Pick up to ${q.max || 2}.`
+      : q.other && q.options
+        ? 'Pick one, or write your own below.'
+        : q.type === 'date'
+          ? 'Your best guess — the live ETA is computed from the tracker.'
+          : 'A few words are enough.';
+
+    renderSurvey(`<div class="survey-card survey-anim">
+      <div class="survey-progress"><span>Question ${i + 1} of ${SURVEY_QUESTIONS.length}</span><div class="survey-progress-track"><div style="width:${pct}%"></div></div></div>
+      <div class="survey-emoji">${q.emoji}</div>
+      <h2 id="survey-title">${esc(q.title)}</h2>
+      <p class="survey-hint">${hint}</p>
+      ${inputHtml}
+      <p class="survey-error" id="survey-error" hidden></p>
+      <div class="survey-actions">
+        ${i > 0 ? '<button class="btn" id="survey-back" type="button">← Back</button>' : ''}
+        <span class="spacer"></span>
+        <button class="btn primary" id="survey-next" type="button">${i === SURVEY_QUESTIONS.length - 1 ? 'Submit ✓' : 'Next →'}</button>
+      </div>
+    </div>`);
+
+    const sec = el('survey');
+    sec.querySelectorAll('.survey-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hideSurveyError();
+        if (q.type === 'single') {
+          sec.querySelectorAll('.survey-opt').forEach((o) => {
+            o.classList.remove('selected');
+            o.innerHTML = esc(o.dataset.opt);
+          });
+          btn.classList.add('selected');
+          btn.innerHTML = `${esc(btn.dataset.opt)}<span class="tick">✓</span>`;
+          return;
+        }
+        if (btn.classList.contains('selected')) {
+          btn.classList.remove('selected');
+          btn.innerHTML = esc(btn.dataset.opt);
+          return;
+        }
+        if (sec.querySelectorAll('.survey-opt.selected').length >= (q.max || 2)) {
+          showSurveyError(`Pick at most ${q.max || 2}.`);
+          return;
+        }
+        btn.classList.add('selected');
+        btn.innerHTML = `${esc(btn.dataset.opt)}<span class="tick">✓</span>`;
+      });
+    });
+
+    const back = el('survey-back');
+    if (back) back.addEventListener('click', () => {
+      collectQuestion(i);
+      renderQuestion(i - 1);
+    });
+    const next = el('survey-next');
+    if (next) next.addEventListener('click', () => {
+      collectQuestion(i);
+      const err = validateQuestion(i);
+      if (err) {
+        showSurveyError(err);
+        return;
+      }
+      if (i === SURVEY_QUESTIONS.length - 1) submitSurvey();
+      else renderQuestion(i + 1);
+    });
+  }
+
+  function collectQuestion(i) {
+    const q = SURVEY_QUESTIONS[i];
+    const sec = el('survey');
+    if (!sec) return;
+    if (q.type === 'single' || q.type === 'multiple') {
+      const chosen = [...sec.querySelectorAll('.survey-opt.selected')].map((b) => b.dataset.opt);
+      if (!chosen.length) delete survey.answers[q.id];
+      else if (q.type === 'single') survey.answers[q.id] = chosen[0];
+      else survey.answers[q.id] = chosen.slice(0, q.max || 2);
+    } else if (q.type === 'text') {
+      const node = sec.querySelector('.survey-text');
+      const v = node ? node.value.trim().slice(0, 280) : '';
+      if (v) survey.answers[q.id] = v;
+      else delete survey.answers[q.id];
+    } else if (q.type === 'date') {
+      const node = sec.querySelector('.survey-date');
+      const v = node ? node.value : '';
+      if (v) survey.answers[q.id] = v;
+      else delete survey.answers[q.id];
+    }
+    if (q.other) {
+      const node = sec.querySelector('.survey-other');
+      const v = node ? node.value.trim().slice(0, 280) : '';
+      if (v) survey.answers[`${q.id}_other`] = v;
+      else delete survey.answers[`${q.id}_other`];
+    }
+  }
+
+  function validateQuestion(i) {
+    const q = SURVEY_QUESTIONS[i];
+    const a = survey.answers;
+    if (q.type === 'date') return a[q.id] ? null : 'Pick a date to continue.';
+    if (q.type === 'text') return a[q.id] ? null : 'Write a short answer to continue.';
+    const chosen = q.type === 'multiple'
+      ? Array.isArray(a[q.id]) && a[q.id].length > 0
+      : !!a[q.id];
+    return chosen || (q.other && a[`${q.id}_other`])
+      ? null
+      : 'Pick an option, or write your own below.';
+  }
+
+  async function submitSurvey() {
+    const btn = el('survey-next');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+    }
+    const answers = {};
+    for (const q of SURVEY_QUESTIONS) {
+      const v = survey.answers[q.id];
+      if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) answers[q.id] = v;
+      if (q.other) {
+        const o = survey.answers[`${q.id}_other`];
+        if (typeof o === 'string' && o.trim()) answers[`${q.id}_other`] = o.trim().slice(0, 280);
+      }
+    }
+    try {
+      const res = await apiFetch('/responses', {
+        method: 'POST',
+        body: JSON.stringify({ season: survey.season, token: survey.token, answers }),
+      });
+      survey.status = { ...survey.status, responses: res.responses, phase: res.phase || 'open' };
+      track('survey_submit');
+      burstConfetti();
+      renderThanks();
+    } catch (err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Submit ✓';
+      }
+      showSurveyError(`Could not save your answers: ${err.message}. Please try again.`);
+    }
+  }
+
+  function surveyDashboardUrl() {
+    return isRecapChristmas() ? '../index.html?theme=christmas' : '../index.html';
+  }
+
+  function scheduleDashboardReturn() {
+    if (survey.status.results_available) return;
+    clearInterval(surveyReturnTimer);
+    let left = 15;
+    const text = el('survey-countdown-text');
+    surveyReturnTimer = setInterval(() => {
+      left -= 1;
+      if (text) text.textContent = `Taking you back to the dashboard in ${left}s…`;
+      if (left <= 0) {
+        clearInterval(surveyReturnTimer);
+        track('survey_dashboard_return');
+        location.href = surveyDashboardUrl();
+      }
+    }, 1000);
+  }
+
+  function renderThanks() {
+    const n = survey.status.responses || 0;
+    const resultsLink = survey.status.results_available
+      ? `<a class="btn" href="../index.html?tab=survey${isRecapChristmas() ? '&theme=christmas' : ''}">See group results</a>`
+      : '';
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim">
+      <div class="survey-emoji">🎉</div>
+      <h2 id="survey-title">Answers <em>poured.</em></h2>
+      <p class="survey-hint">Thank you — completely anonymously. You can still edit your answers until the survey closes on 6 January.</p>
+      ${surveyCountHtml(n)}
+      <div class="survey-actions">
+        <a class="btn primary" id="survey-dashboard" href="${surveyDashboardUrl()}">← Back to the dashboard</a>
+        <button class="btn" id="survey-review" type="button">View my answers</button>
+        ${resultsLink}
+      </div>
+      <p class="survey-note" id="survey-countdown"><span id="survey-countdown-text">Taking you back to the dashboard in 15s…</span> <button class="link-btn" id="survey-stay" type="button">Stay here</button></p>
+      <p class="survey-note">Full results are published on 7 January. Until then, only the live count is visible.</p>
+    </div>`);
+    bindReviewButton();
+    const stay = el('survey-stay');
+    if (stay) stay.addEventListener('click', () => {
+      clearInterval(surveyReturnTimer);
+      const box = el('survey-countdown');
+      if (box) box.textContent = 'You can return to the dashboard any time with the button above.';
+    });
+    scheduleDashboardReturn();
+  }
+
+  function renderAnswersReview() {
+    const rows = SURVEY_QUESTIONS.map((q) => {
+      let v = survey.answers[q.id];
+      if (Array.isArray(v)) v = v.join(', ');
+      const extra = survey.answers[`${q.id}_other`];
+      const text = [v, extra].filter(Boolean).map((x) => esc(x)).join(' — ')
+        || '<span style="opacity:.6">skipped</span>';
+      return `<div class="review-row"><span class="rv-q">${esc(q.title)}</span>${text}</div>`;
+    }).join('');
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim">
+      <h2 id="survey-title">Your <em>answers.</em></h2>
+      <p class="survey-hint">Stored under a random anonymous token on this device only — never your nickname or phone number.</p>
+      <div class="review-list">${rows}</div>
+      <div class="survey-actions">
+        <button class="btn primary" id="survey-edit" type="button">Edit my answers</button>
+        <button class="btn" id="survey-close-review" type="button">Done</button>
+      </div>
+    </div>`);
+    bindEditButton();
+    const done = el('survey-close-review');
+    if (done) done.addEventListener('click', () => {
+      if (survey.status && survey.status.results_available) showDashboardResults();
+      else renderAlreadyAnswered();
+    });
+  }
+
+  function showDashboardResults() {
+    const url = `../index.html?tab=survey${isRecapChristmas() ? '&theme=christmas' : ''}`;
+    renderSurvey(`${surveyKicker()}<div class="survey-card survey-anim">
+      <div class="survey-emoji">📊</div>
+      <h2 id="survey-title">The results are <em>in.</em></h2>
+      <p class="survey-hint">The ${survey.season} group survey is closed. The group's beer DNA, the 1M guesses and everything you said are now live in the dashboard.</p>
+      <div class="survey-actions"><a class="btn primary" href="${url}">See the group results →</a></div>
+      <p class="survey-note">The recap ends on 7 January — the results live in the dashboard from that day on.</p>
+    </div>`);
+  }
+
+  function burstConfetti() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'confetti';
+    const bits = ['🎉', '🍺', '✨', '🎄', '🥂', '⭐'];
+    for (let i = 0; i < 36; i++) {
+      const bit = document.createElement('i');
+      bit.textContent = bits[i % bits.length];
+      bit.style.left = `${(Math.random() * 100).toFixed(2)}%`;
+      bit.style.animationDelay = `${(Math.random() * 0.7).toFixed(2)}s`;
+      bit.style.animationDuration = `${(2 + Math.random() * 1.4).toFixed(2)}s`;
+      wrap.appendChild(bit);
+    }
+    document.body.appendChild(wrap);
+    setTimeout(() => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 4200);
   }
 
   function inChristmasSeason(date = new Date()) {
@@ -784,7 +1374,9 @@
     if (!m.uploads) {
       document.querySelectorAll('#recap .section').forEach((s) => { if (s.id !== 'hero') s.hidden = true; });
       el('hero').innerHTML = emptyHtml(m);
+      bindSurveyOpen();
       setScreen('recap');
+      renderSurveySection();
       return;
     }
     el('hero').innerHTML = heroHtml(m);
@@ -803,9 +1395,11 @@
     el('outro').innerHTML = outroHtml(m);
     const copy = el('copy-link');
     if (copy) copy.addEventListener('click', copyLink);
+    bindSurveyOpen();
     bindCards();
     setScreen('recap');
     initAnimations();
+    renderSurveySection();
   }
 
   async function init() {
@@ -852,6 +1446,7 @@
   function bindGlobalEvents() {
     el('retry-btn').addEventListener('click', init);
     el('user-search').addEventListener('input', filterPicker);
+    bindSurveyPopup();
     el('picker-grid').addEventListener('click', (e) => {
       const item = e.target.closest('.picker-item');
       if (item) navigateToUser(item.dataset.name);

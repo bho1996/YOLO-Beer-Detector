@@ -33,6 +33,11 @@ web/dist/
 web/public/data.json
 web/public/potd/
 
+# Survey API: database e ambiente virtuale (restano solo sul NAS)
+api/*.db
+api/*.db-*
+api/.venv/
+
 # Cache Python
 __pycache__/
 *.pyc
