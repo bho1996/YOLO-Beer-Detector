@@ -972,7 +972,7 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                 }
                 registraMedia(nome_file);
 
-                if (tipo_file === "video" && testo.match(regex_numeri_birra)) {
+                if (tipo_file === "video") {
                     await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
                 } else if (tipo_file === "foto") {
                     console.log(`📥 Foto in coda AI: ${nome_file}`);
