@@ -408,8 +408,19 @@ async function processaMessaggio(msg, tag, stat) {
         console.log(`${tag} 📎 Salvato: ${nome_file}`);
 
         if (tipo_file === "video") {
-            await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
-            stat.video++;
+            const totaleVideo = NO_TOTAL ? 0 : await leggiTotale();
+            const resto = totaleVideo % 100;
+            const vicinoAlCentinaio = resto <= 10 || resto >= 90;
+            const centinaio = Math.round(totaleVideo / 100);
+            if (!NO_TOTAL && (!vicinoAlCentinaio || await db.get('SELECT 1 FROM video_centinaia WHERE centinaio = ?', [centinaio]))) {
+                console.log(`${tag} 🎬 Video non conteggiato (fuori centinaio o già presente).`);
+                return;
+            }
+            const inseritoVideo = await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
+            if (inseritoVideo && !NO_TOTAL) {
+                await db.run('INSERT OR IGNORE INTO video_centinaia(centinaio, nome_file, data_ora) VALUES(?, ?, ?)', [centinaio, nome_file, data_ora]);
+            }
+            if (inseritoVideo) stat.video++;
             return;
         }
 
