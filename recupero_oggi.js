@@ -48,6 +48,7 @@ const regex_totale_globale = /\b\d{5,6}\b/g;
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes('--dry');
 const NO_TOTAL = args.includes('--no-total');
+const SOLO_VIDEO = args.includes('--solo-video');
 const argGiorno = args.find(a => /^\d{4}-\d{2}-\d{2}$/.test(a));
 const argSince = args.find(a => /^--since=\d+$/.test(a));
 const SINCE_TS = argSince ? Number(argSince.split('=')[1]) : 0;
@@ -385,7 +386,7 @@ async function processaMessaggio(msg, tag, stat) {
 
         if (DRY_RUN) {
             console.log(`${tag} 📎 [DRY] ${base} (${msg.type}) | ${autore} | "${testo.slice(0, 60)}"`);
-            if (msg.type === 'video') { if (testo.match(regex_numeri_birra)) stat.video++; }
+            if (msg.type === 'video') stat.video++;
             else stat.fotoNuove++;
             return;
         }
@@ -398,6 +399,7 @@ async function processaMessaggio(msg, tag, stat) {
         let tipo_file = "", estensione = "";
         if (media.mimetype.includes("image")) { tipo_file = "foto"; estensione = "jpg"; }
         else if (media.mimetype.includes("video")) { tipo_file = "video"; estensione = "mp4"; }
+        if (SOLO_VIDEO && tipo_file !== "video") return;
         if (tipo_file === "") return;
 
         const nome_file = `${base}.${estensione}`;
@@ -406,7 +408,6 @@ async function processaMessaggio(msg, tag, stat) {
         console.log(`${tag} 📎 Salvato: ${nome_file}`);
 
         if (tipo_file === "video") {
-            if (!testo.match(regex_numeri_birra)) return;  // video senza numero: bot.js non lo registra
             await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
             stat.video++;
             return;
