@@ -983,18 +983,20 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                     const resto = totaleVideo % 100;
                     const vicinoAlCentinaio = resto <= VIDEO_CENTINAIO_FINESTRA || resto >= 100 - VIDEO_CENTINAIO_FINESTRA;
                     const centinaio = Math.round(totaleVideo / 100);
-                    if (!vicinoAlCentinaio) {
-                        console.log(`🎬 Video lontano dal centinaio (${totaleVideo}): non conteggiato.`);
-                        return;
-                    }
-                    const gia = await db.get('SELECT nome_file FROM video_centinaia WHERE centinaio = ?', [centinaio]);
-                    if (gia) {
-                        console.log(`🎬 Centinaio ${centinaio * 100} già segnato da ${gia.nome_file}: ${nome_file} non conteggiato.`);
-                        return;
-                    }
-                    const inseritoVideo = await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
-                    if (inseritoVideo) {
-                        await db.run('INSERT OR IGNORE INTO video_centinaia(centinaio, nome_file, data_ora) VALUES(?, ?, ?)', [centinaio, nome_file, data_ora]);
+                    const gia = vicinoAlCentinaio
+                        ? await db.get('SELECT nome_file FROM video_centinaia WHERE centinaio = ?', [centinaio])
+                        : null;
+                    if (vicinoAlCentinaio && !gia) {
+                        const inseritoVideo = await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
+                        if (inseritoVideo) {
+                            await db.run('INSERT OR IGNORE INTO video_centinaia(centinaio, nome_file, data_ora) VALUES(?, ?, ?)', [centinaio, nome_file, data_ora]);
+                        }
+                    } else {
+                        const inseritoComeFoto = await inserisciNelDB(data_ora, autore, nome_file, 1, "foto");
+                        if (inseritoComeFoto) {
+                            await avanzaTotale(1, `Video ${nome_file}`);
+                            console.log(`🎬 Video conteggiato come foto: +1 (${nome_file}).`);
+                        }
                     }
                 } else if (tipo_file === "foto") {
                     console.log(`📥 Foto in coda AI: ${nome_file}`);

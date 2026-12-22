@@ -412,15 +412,20 @@ async function processaMessaggio(msg, tag, stat) {
             const resto = totaleVideo % 100;
             const vicinoAlCentinaio = resto <= 10 || resto >= 90;
             const centinaio = Math.round(totaleVideo / 100);
-            if (!NO_TOTAL && (!vicinoAlCentinaio || await db.get('SELECT 1 FROM video_centinaia WHERE centinaio = ?', [centinaio]))) {
-                console.log(`${tag} 🎬 Video non conteggiato (fuori centinaio o già presente).`);
-                return;
+            const gia = !NO_TOTAL && vicinoAlCentinaio
+                ? await db.get('SELECT 1 FROM video_centinaia WHERE centinaio = ?', [centinaio])
+                : null;
+            if (vicinoAlCentinaio && !gia) {
+                const inseritoVideo = await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
+                if (inseritoVideo && !NO_TOTAL) {
+                    await db.run('INSERT OR IGNORE INTO video_centinaia(centinaio, nome_file, data_ora) VALUES(?, ?, ?)', [centinaio, nome_file, data_ora]);
+                }
+                if (inseritoVideo) stat.video++;
+            } else {
+                const inseritoComeFoto = await inserisciNelDB(data_ora, autore, nome_file, 1, "foto");
+                if (inseritoComeFoto && !NO_TOTAL) await avanzaTotale(1, `Video ${nome_file}`);
+                if (inseritoComeFoto) stat.fotoNuove++;
             }
-            const inseritoVideo = await inserisciNelDB(data_ora, autore, nome_file, 5, "video");
-            if (inseritoVideo && !NO_TOTAL) {
-                await db.run('INSERT OR IGNORE INTO video_centinaia(centinaio, nome_file, data_ora) VALUES(?, ?, ?)', [centinaio, nome_file, data_ora]);
-            }
-            if (inseritoVideo) stat.video++;
             return;
         }
 
