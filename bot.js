@@ -26,6 +26,7 @@ const VIDEO_CENTINAIO_FINESTRA = 10;        // il video conta solo vicino al cen
 
 const CONSENSO_FINESTRA_MS = 10 * 60 * 1000; // 2 persone entro 10 minuti per alzare il totale
 const pendingTotals = new Map();
+const fotoRecenti = [];  // { t, autore, totale } per abbinare il numero scritto dopo la foto
 const mediaIndex = new Map();               // dimensione file -> nomi file
 
 function hashFile(percorso) {
@@ -264,16 +265,26 @@ async function avanzaTotale(delta, fonte) {
     return nuovoTotale;
 }
 
-async function allineaTotale(nuovoValore, fonte, utente) {
+async function allineaTotale(nuovoValore, fonte, utente, affidabile = false) {
     const totaleAttuale = await leggiTotale();
     if (nuovoValore === totaleAttuale) return { aggiornato: false, delta: 0 };
 
-    if (nuovoValore < totaleAttuale) {
+    const salto = nuovoValore - totaleAttuale;
+    if (affidabile) {
+        if (Math.abs(salto) > 20) {
+            console.log(`⚠️ [${fonte}] Scarto ${salto} troppo grande anche con foto vicina. Ignorato.`);
+            return { aggiornato: false, delta: 0 };
+        }
+        await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", nuovoValore);
+        console.log(`🔄 [${fonte}] Totale: ${totaleAttuale} → ${nuovoValore} (${salto > 0 ? '+' : ''}${salto}, foto vicina).`);
+        return { aggiornato: true, delta: salto };
+    }
+
+    if (salto < 0) {
         console.log(`⏭️ [${fonte}] ${nuovoValore} < ${totaleAttuale}. Nessun ribasso automatico (allineamento manuale).`);
         return { aggiornato: false, delta: 0 };
     }
 
-    const salto = nuovoValore - totaleAttuale;
     if (salto > SALTO_MAX_SICUREZZA) {
         console.log(`⚠️ [${fonte}] Salto +${salto} eccessivo (${nuovoValore}). Probabile typo. NON blocco, ignoro.`);
         return { aggiornato: false, delta: 0 };
@@ -903,7 +914,10 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
         // ---------- MESSAGGIO SOLO TESTO CON TOTALE (mai bloccante) ----------
         if (matchTotale && !msg.hasMedia) {
             let nuovoValore = parseInt(matchTotale[matchTotale.length - 1]);
-            const risultato = await allineaTotale(nuovoValore, "Testo", autore);
+            const adesso = Date.now();
+            while (fotoRecenti.length && adesso - fotoRecenti[0].t > 60000) fotoRecenti.shift();
+            const fotoVic = fotoRecenti.length > 0 && adesso - fotoRecenti[fotoRecenti.length - 1].t <= 60000;
+            const risultato = await allineaTotale(nuovoValore, "Testo", autore, fotoVic);
 
             if (risultato.aggiornato) {
                 // NB: il vecchio "VAR retroattivo" (scriveva il salto come punti dell'ultima foto
@@ -994,7 +1008,9 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                     } else {
                         const inseritoComeFoto = await inserisciNelDB(data_ora, autore, nome_file, 1, "foto");
                         if (inseritoComeFoto) {
-                            await avanzaTotale(1, `Video ${nome_file}`);
+                            const totaleDopoVideo = await avanzaTotale(1, `Video ${nome_file}`);
+                            fotoRecenti.push({ t: Date.now(), autore, totale: totaleDopoVideo });
+                            if (fotoRecenti.length > 100) fotoRecenti.shift();
                             console.log(`🎬 Video conteggiato come foto: +1 (${nome_file}).`);
                         }
                     }
@@ -1014,7 +1030,9 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                         
                         const inserito = await inserisciNelDB(data_ora, autore, nome_file, delta, "foto");
                         if (inserito && delta > 0) {
-                            await avanzaTotale(delta, `Foto ${nome_file}`);
+                            const totaleDopoFoto = await avanzaTotale(delta, `Foto ${nome_file}`);
+                            fotoRecenti.push({ t: Date.now(), autore, totale: totaleDopoFoto });
+                            if (fotoRecenti.length > 100) fotoRecenti.shift();
                             console.log(`✅ FOTO: AI ha visto birra → +${delta} punto`);
                         } else if (!inserito) {
                             console.log(`♻️ FOTO già presente: ${nome_file} → nessun +1`);
