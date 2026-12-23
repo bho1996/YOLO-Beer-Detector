@@ -26,6 +26,7 @@ const VIDEO_CENTINAIO_FINESTRA = 10;        // il video conta solo vicino al cen
 
 const CONSENSO_FINESTRA_MS = 10 * 60 * 1000; // 2 persone entro 10 minuti per alzare il totale
 const pendingTotals = new Map();
+const pendingNumeri = new Map();  // id messaggio → { valore, autoreRaw, ora, applicato }
 const mediaIndex = new Map();               // dimensione file -> nomi file
 
 function hashFile(percorso) {
@@ -843,6 +844,32 @@ async function risolviIdentita(msg) {
 // ==========================================
 // HANDLER MESSAGGI
 // ==========================================
+async function applicaConsensoNumero(pending, fonte) {
+    if (pending.applicato || Date.now() - pending.ora > CONSENSO_FINESTRA_MS) return false;
+    const attuale = await leggiTotale();
+    if (Math.abs(pending.valore - attuale) > SALTO_MAX_SICUREZZA) return false;
+    if (pending.valore === attuale) {
+        pending.applicato = true;
+        return false;
+    }
+    await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", pending.valore);
+    console.log(`👍 [${fonte}] Totale: ${attuale} → ${pending.valore} (${pending.valore - attuale > 0 ? '+' : ''}${pending.valore - attuale}).`);
+    await sincronizzaGit(`🤖 Auto-sync ${fonte}: totale a ${pending.valore}`);
+    pending.applicato = true;
+    return true;
+}
+
+client.on('message_reaction', async (reaction) => {
+    try {
+        const id = reaction.msgId && (reaction.msgId._serialized || reaction.msgId);
+        const pending = pendingNumeri.get(id);
+        if (!pending || pending.applicato || reaction.senderId === pending.autoreRaw) return;
+        await applicaConsensoNumero(pending, 'Reaction');
+    } catch (e) {
+        console.log('⚠️ Reaction:', e.message);
+    }
+});
+
 client.on('message_create', async msg => {
     try {
         if (!msg || !msg.from) return;
@@ -872,6 +899,14 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
 }
 
         let testo = msg.body || "";
+
+        if (msg.hasMedia) {
+            for (const pending of pendingNumeri.values()) {
+                if (!pending.applicato && testo.includes(String(pending.valore))) {
+                    await applicaConsensoNumero(pending, 'Foto');
+                }
+            }
+        }
 
         // ---------- COMANDO RECUPERO STORICO ----------
         if (testo.startsWith('!recupero_storico')) {
@@ -914,6 +949,16 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                 }
                 return;
             }
+            const msgId = msg.id && msg.id._serialized;
+            for (const [k, p] of pendingNumeri) {
+                if (Date.now() - p.ora > CONSENSO_FINESTRA_MS) pendingNumeri.delete(k);
+            }
+            if (msgId) pendingNumeri.set(msgId, {
+                valore: nuovoValore,
+                autoreRaw: msg.from || msg.author || '',
+                ora: Date.now(),
+                applicato: false,
+            });
             const risultato = await allineaTotale(nuovoValore, "Testo", autore);
 
             if (risultato.aggiornato) {
