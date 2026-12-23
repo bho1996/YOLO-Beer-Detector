@@ -1146,7 +1146,7 @@
     );
     const month = Number(parts.month);
     const day = Number(parts.day);
-    return (month === 12 && day >= 24) || (month === 1 && day <= 7);
+    return (month === 12 && day >= 25) || (month === 1 && day <= 7);
   }
 
   function isRecapChristmas() {
