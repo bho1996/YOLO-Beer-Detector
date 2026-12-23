@@ -27,6 +27,7 @@ const VIDEO_CENTINAIO_FINESTRA = 10;        // il video conta solo vicino al cen
 const CONSENSO_FINESTRA_MS = 10 * 60 * 1000; // 2 persone entro 10 minuti per alzare il totale
 const pendingTotals = new Map();
 const pendingNumeri = new Map();  // id messaggio → { valore, autoreRaw, ora, applicato }
+let prossimoTotaleAtteso = null;  // valore annunciato da "next N" per la prossima foto
 const mediaIndex = new Map();               // dimensione file -> nomi file
 
 function hashFile(percorso) {
@@ -859,6 +860,18 @@ async function applicaConsensoNumero(pending, fonte) {
     return true;
 }
 
+async function applicaProssimoTotale(fonte) {
+    if (prossimoTotaleAtteso === null) return;
+    const atteso = prossimoTotaleAtteso;
+    prossimoTotaleAtteso = null;
+    const attuale = await leggiTotale();
+    if (attuale === atteso) return;
+    if (Math.abs(atteso - attuale) > SALTO_MAX_SICUREZZA) return;
+    await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", atteso);
+    console.log(`🔧 [Next/${fonte}] Totale: ${attuale} → ${atteso}.`);
+    await sincronizzaGit(`🤖 Auto-sync next ${fonte}: totale a ${atteso}`);
+}
+
 client.on('message_reaction', async (reaction) => {
     try {
         const id = reaction.msgId && (reaction.msgId._serialized || reaction.msgId);
@@ -941,11 +954,13 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
             const matchNext = testo.match(/(?:^|\s)next\s*(\d{5,6})\b|\b(\d{5,6})\s*next(?:\s|$)/i);
             if (matchNext) {
                 const valoreNext = parseInt(matchNext[1] || matchNext[2]);
+                prossimoTotaleAtteso = valoreNext;
+                const targetPre = valoreNext - 1;
                 const attualeNext = await leggiTotale();
-                if (valoreNext !== attualeNext) {
-                    await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", valoreNext);
-                    console.log(`🔧 [Next] Totale: ${attualeNext} → ${valoreNext} (${valoreNext - attualeNext > 0 ? '+' : ''}${valoreNext - attualeNext}).`);
-                    await sincronizzaGit(`🤖 Auto-sync next: totale a ${valoreNext}`);
+                if (attualeNext !== targetPre && Math.abs(targetPre - attualeNext) <= SALTO_MAX_SICUREZZA) {
+                    await db.run("INSERT OR REPLACE INTO config (chiave, valore) VALUES ('OFFICIAL_TOTAL', ?)", targetPre);
+                    console.log(`🔧 [Next] Totale: ${attualeNext} → ${targetPre} (foto successiva porterà a ${valoreNext}).`);
+                    await sincronizzaGit(`🤖 Auto-sync next: totale a ${targetPre}`);
                 }
                 return;
             }
@@ -1051,6 +1066,7 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                         const inseritoComeFoto = await inserisciNelDB(data_ora, autore, nome_file, 1, "foto");
                         if (inseritoComeFoto) {
                             await avanzaTotale(1, `Video ${nome_file}`);
+                            await applicaProssimoTotale('Video');
                             console.log(`🎬 Video conteggiato come foto: +1 (${nome_file}).`);
                         }
                     }
@@ -1071,6 +1087,7 @@ if (chat.name !== NOME_GRUPPO_BERSAGLIO) {
                         const inserito = await inserisciNelDB(data_ora, autore, nome_file, delta, "foto");
                         if (inserito && delta > 0) {
                             await avanzaTotale(delta, `Foto ${nome_file}`);
+                            await applicaProssimoTotale('Foto');
                             console.log(`✅ FOTO: AI ha visto birra → +${delta} punto`);
                         } else if (!inserito) {
                             console.log(`♻️ FOTO già presente: ${nome_file} → nessun +1`);
