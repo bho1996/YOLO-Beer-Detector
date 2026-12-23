@@ -27,7 +27,7 @@ function surveyWindowOpen(): boolean {
   const iso = isoDay(dayOf(now.value))
   const month = Number(iso.slice(5, 7))
   const day = Number(iso.slice(8, 10))
-  return (month === 12 && day >= 24) || (month === 1 && day <= 31)
+  return (month === 12 && day >= 25) || (month === 1 && day <= 31)
 }
 const surveyTabVisible = computed(() => { void now.value; return surveyWindowOpen() })
 const { isChristmas, showToggle, urlTheme, toggleChristmas } = useChristmasTheme(now)
